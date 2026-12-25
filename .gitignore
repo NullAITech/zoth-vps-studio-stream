@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+*.env
+rtmp.env
+*.pid
+*.log
+*.db
+*.sqlite*
+node_modules/
+venv/
+.DS_Store
+/tmp/

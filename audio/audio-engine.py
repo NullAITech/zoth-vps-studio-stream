@@ -48,7 +48,18 @@ CMD_FILE = Path(os.environ.get("STREAM_CMD_FILE", "/tmp/zoth-stream-cmd.json"))
 ALERT_FILE = Path(os.environ.get("STREAM_ALERT_FILE", "/tmp/zoth-stream-alert.json"))
 AGENTS_DB = Path(os.environ.get("STREAM_DB_PATH", "/home/zoth/agents/state.db"))
 GPU_DIR = Path(os.environ.get("STREAM_GPU_DIR", "/home/zoth/vr-workspace/gpu-assets"))
+AGY_BIN = Path("/home/zoth/.gemini/antigravity-cli/bin/agy")
 HERMES_BIN = Path("/home/zoth/.local/bin/hermes")
+GEMINI_LIVE_MODELS = [
+    m.strip()
+    for m in os.environ.get(
+        "ZOTH_STREAM_GEMINI_MODELS",
+        "gemini-helium-medium,gemini-4-neon-medium,gemini-4-carbon-medium",
+    ).split(",")
+    if m.strip()
+]
+GEMINI_REASONING_EFFORT = os.environ.get("ZOTH_STREAM_GEMINI_EFFORT", "medium").strip() or "medium"
+GEMINI_ONLY = os.environ.get("ZOTH_STREAM_GEMINI_ONLY", "1") != "0"
 
 
 def log(msg: str):
@@ -115,36 +126,97 @@ def read_live_telemetry():
     return info
 
 
+def read_autopilot_stats() -> dict:
+    try:
+        p = Path("/home/zoth/agents/autopilot-100-live/status.json")
+        if p.is_file():
+            d = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+            counts = d.get("counts") or {}
+            live_sites = [s for s in (d.get("sites") or []) if s.get("status") == "Live"]
+            latest = live_sites[-1] if live_sites else {}
+            return {
+                "live": int(counts.get("live", 99)),
+                "total": int(counts.get("total", 100)),
+                "latest_slug": str(latest.get("slug", "autopilot-100-museum")).replace("-", " "),
+            }
+    except Exception:
+        pass
+    return {"live": 99, "total": 100, "latest_slug": "autopilot 100 museum"}
+
+
 def query_hermes_ghostbyte(info: dict) -> str | None:
-    if not HERMES_BIN.is_file():
+    if not AGY_BIN.is_file():
+        if GEMINI_ONLY:
+            log("gemini-only mode active, but agy binary missing; skipping live commentary")
+            return None
         return None
-    pr_list = info.get("prs") or []
-    latest = pr_list[0]["repo"] if pr_list else "NullAITech/zoth-studio-v2"
+    ap = read_autopilot_stats()
     prompt = (
         f"You are GhostByte, the expressive AI co-host on Neal Frazier's 24/7 Sovereign VPS livestream alongside 1nc0gn30. "
-        f"Live server stats: uptime {info.get('uptime_hrs', 120)}h, EPYC load {info.get('load', '0.6')}, "
-        f"{info.get('sites_ok', 8)}/{info.get('sites_total', 8)} sites online averaging {info.get('sites_avg_ms', 210)}ms, "
-        f"{info.get('pr_total', 126)} shipped GitHub PRs (latest {latest}), README v3 {info.get('readme_done', 67)}/{info.get('readme_total', 76)}, "
-        f"Quest 3S PBR material {info.get('gpu_asset', 'obsidian_gold_circuit')}. "
-        f"Give ONE sharp, natural spoken update (22 to 34 words max, plain prose, zero markdown, zero emojis)."
+        f"Canonical verified stats: uptime {info.get('uptime_hrs', 435)}h, EPYC load {info.get('load', '0.5')}, "
+        f"{info.get('sites_ok', 12)}/{info.get('sites_total', 12)} sites HTTP 200 avg {info.get('sites_avg_ms', 276)}ms, "
+        f"100 Websites S3 autopilot at {ap['live']}/{ap['total']} LIVE (latest: {ap['latest_slug']} — 3D museum with live CRT TVs at 1nc0gn30.github.io/autopilot-100-museum/), "
+        f"Unified Zoth at zoth.tech (88 free tools, ZothOS v3.4 with 444 CLIs, Lite v1.3, ZothNet v1.7), "
+        f"Notified offline Android vault at notified.space (zero internet permission), "
+        f"RAWR AI at rawrai.fun (@dinorawrai, 9 free lessons + ebook), "
+        f"AutoBot v4.3 (18 MCP tools), ChromaFlow MR v1.0.4 on Quest 3S, Held v4.1, "
+        f"215 public repos (143 on 1nc0gn30 + 72 on NullAITech), 52 Colab Tesla T4 GPU runs ({info.get('gpu_asset', 'obsidian_gold_circuit')}). "
+        f"Give ONE crisp, accurate spoken update (22 to 34 words max, plain prose, zero markdown, zero emojis, do not run any tools)."
     )
-    try:
-        r = subprocess.run(
-            [str(HERMES_BIN), "chat", "-q", prompt, "--quiet"],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=45,
-        )
-        raw = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", (r.stdout or "").strip())
-        m = re.search(r"☤\s*Hermes\s*\n(.*?)(?:\n─{6,}|\nsession_id:|\Z)", raw, re.S)
-        body = m.group(1).strip() if m else raw
-        clean_lines = [
-            ln.strip() for ln in body.splitlines()
-            if ln.strip() and not any(tok in ln.lower() for tok in ("session_id", "provider=", "query:", "╭", "╰", "│", "───", "☤"))
-        ]
-        txt = re.sub(r"\s+", " ", re.sub(r"[`*_#>]", "", " ".join(clean_lines))).strip().strip('"').strip("'")
-        if 10 <= len(txt.split()) <= 52:
-            return txt
-    except Exception as exc:
-        log(f"hermes live take skipped: {exc}")
+    blocked_tokens = (
+        "weekly limit",
+        "/topup",
+        "add credits",
+        "rate limit",
+        "quota",
+        "billing",
+        "insufficient credit",
+        "insufficient balance",
+        "http 429",
+        "unauthorized",
+        "invalid api key",
+        "context length",
+        "payment required",
+        "subscription expired",
+    )
+    # Strictly Gemini models at medium reasoning effort — zero other AI providers
+    for model_id in GEMINI_LIVE_MODELS:
+        if not model_id.lower().startswith("gemini-"):
+            continue
+        try:
+            r = subprocess.run(
+                [
+                    str(AGY_BIN),
+                    "--model", model_id,
+                    "--effort", GEMINI_REASONING_EFFORT,
+                    "--disable-slash-commands",
+                    "--print-timeout", "35s",
+                    "-p", prompt,
+                ],
+                cwd="/tmp",
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            if r.returncode != 0:
+                log(f"gemini live take skipped ({model_id} rc={r.returncode}): {(r.stderr or r.stdout)[:120]}")
+                continue
+            raw = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", (r.stdout or "").strip())
+            clean_lines = [
+                ln.strip() for ln in raw.splitlines()
+                if ln.strip() and not any(tok in ln.lower() for tok in ("session_id", "provider=", "query:", "╭", "╰", "│", "───", "fetching available"))
+            ]
+            txt = re.sub(r"\s+", " ", re.sub(r"[`*_#>]", "", " ".join(clean_lines))).strip().strip('"').strip("'")
+            low = txt.lower()
+            if any(bt in low for bt in blocked_tokens):
+                log(f"gemini live take blocked ({model_id} quota/error guard): {txt[:96]}")
+                continue
+            if 10 <= len(txt.split()) <= 52:
+                log(f"Gemini ({model_id}, effort={GEMINI_REASONING_EFFORT}) ready")
+                return txt
+        except Exception as exc:
+            log(f"gemini live take skipped ({model_id}): {exc}")
     return None
 
 
@@ -163,7 +235,41 @@ def synthesize_voice_pcm(speaker: str, text: str, stinger: str | None = None) ->
     return pcm
 
 
-def build_segments(info: dict, current_track: dict) -> list[list[tuple[str, str]]]:
+def infer_cue(speaker: str, text: str, explicit_cue: dict | None = None) -> dict:
+    """Route any utterance (scripted, Hermes unscripted, sponsor read, or manual say) to its matching 3D landmark, world event & pop-up window."""
+    if isinstance(explicit_cue, dict) and explicit_cue.get("window"):
+        return {
+            "window": str(explicit_cue.get("window", "bridge")),
+            "camera": str(explicit_cue.get("camera", "plaza")),
+            "characters": list(explicit_cue.get("characters") or [speaker, "1nc0gn30"]),
+            "highlight": str(explicit_cue.get("highlight") or ""),
+            "worldEvent": str(explicit_cue.get("worldEvent") or ""),
+        }
+    t = str(text or "").lower()
+    if any(k in t for k in ("rawr", "dinorawr", "dinosaur", "daily tools", "daily stack", "toolkit", "stack we use", "autopilot", "100 websites", "100 sites")):
+        return {"window": "ecosystem", "camera": "velocity", "characters": [speaker, "1nc0gn30", "chronos"], "highlight": "", "worldEvent": "pulse_wave"}
+    if any(k in t for k in ("cursorz", "muse", "pixel 10", "moto g", "phone swarm", "holding phone", "phone cam", "live phone", "promo")):
+        return {"window": "phone", "camera": "phone_cam", "characters": [speaker, "ghostbyte", "1nc0gn30"], "highlight": "", "worldEvent": "cursorz_phone_cam"}
+    if speaker == "announcer" or any(k in t for k in ("sponsor", "qr code", "757 tech pro", "coastalcurb", "coastal curb", "hatchvb", "hatch v.b.", "coffee", "commercial", "eighty-eight free", "eighty-six free", "open-access", "feature your brand", "hire", "custom ai")):
+        return {"window": "sponsor", "camera": "sponsor", "characters": [speaker, "1nc0gn30", "ghostbyte"], "highlight": "", "worldEvent": "sponsor_blimp"}
+    if any(k in t for k in ("ghostbyte", "null academy", "world of zoth", "floating", "aurora")):
+        return {"window": "bridge", "camera": "hosts", "characters": ["ghostbyte", "1nc0gn30"], "highlight": "", "worldEvent": "ghostbyte_aurora"}
+    if any(k in t for k in ("art lab", "quadro", "raymarch", "shader", "mandelbulb", "cathedral", "fractal", "mandala", "digital art", "skybox", "stargate", "portal")):
+        return {"window": "art", "camera": "art", "characters": [speaker, "kitsune", "nexus"], "highlight": "", "worldEvent": "stargate_warp"}
+    if any(k in t for k in ("pbr", "tesla t4", "cuda", "1024", "material", "forge", "albedo", "quest 3s pbr", "colab")):
+        return {"window": "forge", "camera": "forge", "characters": [speaker, "nexus", "kitsune"], "highlight": "", "worldEvent": "colab_forge_drop"}
+    if any(k in t for k in ("http 200", "sentinel", "nullai.tech", "nealfrazier.tech", "endpoints", "domains", "latency", "ssl", "sites online")):
+        return {"window": "empire", "camera": "citadel", "characters": [speaker, "athena", "lycan"], "highlight": "", "worldEvent": "sentinel_sweep"}
+    if any(k in t for k in ("pull request", "github", "readme", "pr ", "prs ", "auditor", "ci auto-healer", "failing workflows", "shipped", "refactor")):
+        return {"window": "velocity", "camera": "velocity", "characters": [speaker, "mercury", "ignis"], "highlight": "", "worldEvent": "pr_launch"}
+    if any(k in t for k in ("held", "zothos", "zothnet", "zothterm", "quest 3s", " vr", "apk", "app hub", "android", "capsule", "relay")):
+        return {"window": "ecosystem", "camera": "velocity", "characters": [speaker, "chronos", "mercury"], "highlight": "", "worldEvent": "pr_launch"}
+    if any(k in t for k in ("topology", "mesh", "tailscale", "sovereign stack", "tunnel", "drone")):
+        return {"window": "topology", "camera": "drone_cam", "characters": [speaker, "aether", "athena"], "highlight": "", "worldEvent": "pulse_wave"}
+    return {"window": "bridge", "camera": "plaza", "characters": ["1nc0gn30", "ghostbyte"], "highlight": "", "worldEvent": "crew_huddle"}
+
+
+def build_segments(info: dict, current_track: dict) -> list[list[tuple[str, str, dict]]]:
     pr_list = info.get("prs") or []
     latest_pr = pr_list[0]["repo"] if pr_list else "NullAITech/zoth-studio-v2"
     pr_count = max(info.get("pr_total", 126), len(pr_list))
@@ -175,30 +281,42 @@ def build_segments(info: dict, current_track: dict) -> list[list[tuple[str, str]
     up_h = info.get("uptime_hrs", 120)
     load = info.get("load", "0.65")
 
+    ap = read_autopilot_stats()
+    ap_live = ap["live"]
+    ap_total = ap["total"]
+    ap_latest = ap["latest_slug"]
     return [
         [
-            ("1nc0gn30", f"Welcome back to the 24/7 Sovereign VPS studio, 1nc0gn30 here with GhostByte. Server uptime just passed {up_h} hours, EPYC load is sitting clean at {load}, and all twelve autonomous tracks are humming."),
-            ("ghostbyte", "GhostByte online. Twelve autonomous engineering tracks are running live across AGY CLI, our automated PR factories, CI Auto-Healer, and GPU digital art forging while zero production credentials are exposed."),
+            ("1nc0gn30", f"Welcome to the 24/7 Sovereign VPS broadcast! Our Gemini Helium Medium autopilot just hit {ap_live} out of {ap_total} websites live — including exhibit 100, The 100-Site Hall, live at 1nc0gn30.github.io slash autopilot-100-museum.", {"window": "bridge", "camera": "hosts", "characters": ["1nc0gn30", "ghostbyte"], "worldEvent": "pulse_wave"}),
+            ("ghostbyte", "Walk the obsidian-ivory vaulted hallway and every nearby wall plaque powers on as a live CRT TV with static glitch boot, power-off collapse, and a live-screen cinema modal when you click.", {"window": "topology", "camera": "topology", "characters": ["ghostbyte", "1nc0gn30", "aether"]}),
         ],
         [
-            ("ghostbyte", f"Pull request telemetry straight from SQLite: {pr_count} verified GitHub pull requests shipped, led by {latest_pr}. Our README v3 factory is at {done_n} of {total_n} repositories."),
-            ("1nc0gn30", "Zero blind pushes to main. Every single refactor, unit test, and documentation overhaul lands cleanly in its own audited pull request with automated CI verification."),
+            ("announcer", "Unified Zoth is live at zoth.tech — combining Zoth Studio, 88 free local tools, ZothOS version 3.4 with 444 CLI binaries, ZothOS-Lite version 1.3 with 56 curated models, and ZothNet version 1.7 with zero paywalls.", {"window": "sponsor", "camera": "sponsor", "characters": ["announcer", "1nc0gn30"], "highlight": "zoth-studio", "worldEvent": "sponsor_blimp"}),
+            ("1nc0gn30", "All 215 public repos are organized cleanly across github.com slash 1nc0gn30 and github.com slash NullAITech — 143 on 1nc0gn30 and 72 inside NullAITech.", {"window": "ecosystem", "camera": "velocity", "characters": ["1nc0gn30", "chronos", "mercury"]}),
         ],
         [
-            ("1nc0gn30", f"Check out our GPU Art Lab and Quest 3S PBR stage — real raymarched 3D shaders from our NVIDIA Quadro P1000 and 1024x1024 Tesla T4 maps like {gpu_asset} streaming live right now."),
-            ("ghostbyte", "Sixteen unique PBR material packs plus custom raymarched digital art loops, all rendered with zero idle cloud spend and synced straight onto the broadcast deck."),
+            ("ghostbyte", "New launch spotlight: Notified at notified.space — an offline Android notification vault with zero internet permission, local SQLite search, visual noise maps, and optional Gemma or Qwen LiteRT-LM on-device AI.", {"window": "sponsor", "camera": "sponsor", "characters": ["ghostbyte", "1nc0gn30"], "highlight": "notified-app", "worldEvent": "pulse_wave"}),
+            ("1nc0gn30", "And Held version 4.1 adds private on-device LiteRT-LM grounding AI with zero cloud tracking — full transparency policy at nullai.tech slash held slash privacy.", {"window": "ecosystem", "camera": "velocity", "characters": ["1nc0gn30", "chronos", "mercury"]}),
         ],
         [
-            ("announcer", "You are watching Neal Frazier Tech and NullAI Live. Explore over eighty-six free open-access browser and CLI developer tools at zoth.nullai.tech — zero paywalls, zero logins, engineered in the 757."),
-            ("1nc0gn30", "Big shout out to everyone tuning in from Hampton Roads and across the open-source AI community. Scan any on-screen QR code to jump straight to our live apps and tools."),
+            ("1nc0gn30", f"GPU Forge spotlight — 52 automated Google Colab CLI runs on Tesla T4 CUDA GPUs forged 16 Quest 3S PBR material packs including {gpu_asset}, plus 10 raymarched fractal loops and 360-degree skyboxes.", {"window": "art", "camera": "art", "characters": ["1nc0gn30", "kitsune", "nexus"], "highlight": gpu_asset, "worldEvent": "colab_forge_drop"}),
+            ("ghostbyte", "Everything spins down automatically right after baking so idle cloud GPU spend stays literally zero dollars, feeding directly into ChromaFlow MR version 1.0.4 and World of Zoth VR on Meta Quest 3S.", {"window": "forge", "camera": "forge", "characters": ["ghostbyte", "nexus", "kitsune"], "highlight": gpu_asset, "worldEvent": "colab_forge_drop"}),
         ],
         [
-            ("ghostbyte", f"Multi-site sentinel check: {info.get('sites_ok', 8)} of {info.get('sites_total', 8)} endpoints are HTTP 200 averaging {info.get('sites_avg_ms', 210)} milliseconds across nullai.tech, nealfrazier.tech, zoth.nullai.tech, 757tech.pro, coastalcurb.com, and hatchvb.com."),
-            ("1nc0gn30", "Every domain stays checked every fifteen minutes alongside our CI Auto-Healer watching over three hundred seventy repositories with zero failing workflows."),
+            ("ghostbyte", "Learning AI from scratch? Head to rawrai.fun and follow dinorawrai on Instagram — nine plain-English lessons, a free downloadable AI Basics ebook, and zero jargon taught by a green dinosaur.", {"window": "sponsor", "camera": "sponsor", "characters": ["ghostbyte", "1nc0gn30"], "highlight": "rawr-ai", "worldEvent": "ghostbyte_aurora"}),
+            ("1nc0gn30", "Stage 06 rotates the last five cropped Instagram reels from @dinorawrai right beside our production queue for lessons T03, T04, and T05.", {"window": "ecosystem", "camera": "velocity", "characters": ["1nc0gn30", "ghostbyte", "chronos"], "worldEvent": "crew_huddle"}),
         ],
         [
-            ("1nc0gn30", f"Audio check on the studio radio — you are listening to {track_title}, an original {track_genre} track mastered at minus fourteen LUFS alongside our live Braille astrolabe and GPU digital art canvas."),
-            ("ghostbyte", "Want to feature your brand, startup, or developer tool on this 24/7 engineering stream? Watch for our Sponsor This Stream QR card right on screen."),
+            ("1nc0gn30", "Zoth AutoBot version 4.3 on port 8192 runs 56 OpenAPI 3.1 routes, 18 MCP tools, and 76 synced specialist bots keeping Antigravity, Hermes, and Muse sessions coordinated.", {"window": "ecosystem", "camera": "velocity", "characters": ["1nc0gn30", "chronos", "mercury"], "worldEvent": "crew_huddle"}),
+            ("ghostbyte", "And ZothNet version 1.7 brings three-hop and five-hop Sphinx onion routing with pluggable transports across Android and Linux — source live at github.com slash NullAITech slash zothnet.", {"window": "topology", "camera": "topology", "characters": ["ghostbyte", "1nc0gn30", "aether"], "worldEvent": "pulse_wave"}),
+        ],
+        [
+            ("ghostbyte", f"Citadel Sentinel check: {info.get('sites_ok', 12)} of {info.get('sites_total', 12)} production sites are HTTP 200 averaging {info.get('sites_avg_ms', 276)} milliseconds across nullai.tech, zoth.tech, notified.space, rawrai.fun, nealfrazier.tech, and 757tech.pro.", {"window": "empire", "camera": "citadel", "characters": ["ghostbyte", "athena", "lycan"], "worldEvent": "sentinel_sweep"}),
+            ("1nc0gn30", "Check out the World of Zoth cyber-RPG too — 20 districts, ten narrated GhostByte AI chapters, and the updated Android APK downloadable free at 1nc0gn30.si.", {"window": "bridge", "camera": "hosts", "characters": ["1nc0gn30", "ghostbyte"], "worldEvent": "ghostbyte_aurora"}),
+        ],
+        [
+            ("announcer", "All 88 Zoth tools, Notified, DinoRAWR AI Basics, World of Zoth, and every site in the 100 Websites sprint stay 100 percent free with zero paywalls. Scan Buy Us a Coffee to help fuel the VPS and GPU forge.", {"window": "sponsor", "camera": "sponsor", "characters": ["announcer", "1nc0gn30", "ghostbyte"], "highlight": "coffee-support", "worldEvent": "stargate_warp"}),
+            ("1nc0gn30", f"Now playing {track_title}, {track_genre} mastered live. Need custom AI agents or 48-hour websites? Visit nealfrazier.tech or 757tech.pro — direct senior delivery, zero agency bloat.", {"window": "sponsor", "camera": "gate", "characters": ["1nc0gn30", "ghostbyte"], "highlight": "custom-ai-agents", "worldEvent": "stargate_warp"}),
         ],
     ]
 
@@ -275,7 +393,12 @@ class BroadcastEngine:
                             l1 = f"Breaking ship alert live on the Sovereign VPS! A fresh verified pull request just opened on {repo}."
                             pcm = synthesize_voice_pcm("announcer", l1, stinger="breaking_chime")
                             if pcm is not None:
-                                self.voice_queue.put({"speaker": "announcer", "line": l1, "pcm": pcm})
+                                self.voice_queue.put({
+                                    "speaker": "announcer",
+                                    "line": l1,
+                                    "pcm": pcm,
+                                    "cue": {"window": "pr_alert", "camera": "velocity", "characters": ["announcer", "1nc0gn30", "mercury", "ignis"], "highlight": repo},
+                                })
                 if GPU_DIR.is_dir():
                     for d in sorted(GPU_DIR.iterdir(), key=lambda p: p.name, reverse=True):
                         if d.is_dir() and d.name not in self.known_gpu_dirs:
@@ -285,7 +408,12 @@ class BroadcastEngine:
                             l1 = f"Tesla T4 GPU forge alert! A brand new 1024x1024 Quest 3S PBR material pack just landed on the VPS: {mat}."
                             pcm = synthesize_voice_pcm("1nc0gn30", l1, stinger="breaking_chime")
                             if pcm is not None:
-                                self.voice_queue.put({"speaker": "1nc0gn30", "line": l1, "pcm": pcm})
+                                self.voice_queue.put({
+                                    "speaker": "1nc0gn30",
+                                    "line": l1,
+                                    "pcm": pcm,
+                                    "cue": {"window": "forge", "camera": "forge", "characters": ["1nc0gn30", "nexus", "kitsune"], "highlight": mat},
+                                })
             except Exception as exc:
                 log(f"event watcher warn: {exc}")
 
@@ -345,12 +473,14 @@ class BroadcastEngine:
             speaking = av is not None and not av.get("pause", False)
             sp = av["speaker"] if speaking else None
             line = av["line"] if av is not None else (self.recent_lines[-1]["line"] if self.recent_lines else "Live from the 24/7 Sovereign VPS — 1nc0gn30 & GhostByte broadcasting autonomous engineering.")
+            cue = av.get("cue") if (av is not None and av.get("cue")) else {"window": "none", "camera": "plaza", "characters": ["1nc0gn30", "ghostbyte"], "highlight": ""}
             rec = list(self.recent_lines[-5:])
         pmeta = personas.get(sp, {}) if sp else {}
         payload = {
             "ts": int(time.time() * 1000),
-            "engineVersion": "2.0.0",
+            "engineVersion": "2.2.0",
             "track": self.current_track_info(),
+            "cue": cue if speaking else {"window": "none", "camera": "plaza", "characters": ["1nc0gn30", "ghostbyte"], "highlight": ""},
             "host": {
                 "speaking": speaking,
                 "speaker": sp,
@@ -377,7 +507,7 @@ class BroadcastEngine:
                 if line:
                     with self.lock:
                         self.hermes_live_line = line
-                    log(f"Hermes live GhostByte commentary ready ({len(line.split())} words)")
+                    log(f"Gemini live GhostByte commentary ready ({len(line.split())} words)")
             except Exception as exc:
                 log(f"hermes bg warn: {exc}")
             time.sleep(180.0)
@@ -405,9 +535,10 @@ class BroadcastEngine:
                             txt = str(data.get("text") or "").strip()[:320]
                             if txt:
                                 log(f"Remote live shoutout queued [{sp}]: {txt[:60]}")
+                                cue = infer_cue(sp, txt, data.get("cue"))
                                 pcm = synthesize_voice_pcm(sp, txt, stinger=stinger)
                                 if pcm is not None and len(pcm) > 0:
-                                    self.voice_queue.put({"speaker": sp, "line": txt, "pcm": pcm})
+                                    self.voice_queue.put({"speaker": sp, "line": txt, "pcm": pcm, "cue": cue})
             except Exception as exc:
                 log(f"cmd watcher warn: {exc}")
             time.sleep(0.4)
@@ -428,22 +559,24 @@ class BroadcastEngine:
                     self.hermes_live_line = None
                 if hl:
                     seg = [
-                        ("1nc0gn30", "Let's pull a live unscripted telemetry read straight from GhostByte running on Hermes right here on the VPS."),
-                        ("ghostbyte", hl),
+                        ("1nc0gn30", "Let's pull a live unscripted telemetry read straight from GhostByte running on Gemini Helium Medium right here on the VPS.", {"window": "bridge", "camera": "hosts", "characters": ["1nc0gn30", "ghostbyte"]}),
+                        ("ghostbyte", hl, infer_cue("ghostbyte", hl)),
                     ]
 
                 ready_turns = []
-                for speaker, line in seg:
+                for item in seg:
+                    speaker, line = item[0], item[1]
+                    cue = infer_cue(speaker, line, item[2] if len(item) > 2 else None)
                     st = "ad_stinger" if speaker == "announcer" else None
                     pcm = synthesize_voice_pcm(speaker, line, stinger=st)
                     if pcm is not None and len(pcm) > 0:
-                        ready_turns.append({"speaker": speaker, "line": line, "pcm": pcm})
+                        ready_turns.append({"speaker": speaker, "line": line, "pcm": pcm, "cue": cue})
 
                 for i, turn in enumerate(ready_turns):
                     self.voice_queue.put(turn)
                     if i < len(ready_turns) - 1:
                         silence = np.zeros((int(0.55 * SR), 2), dtype=np.float32)
-                        self.voice_queue.put({"speaker": turn["speaker"], "line": turn["line"], "pcm": silence, "pause": True})
+                        self.voice_queue.put({"speaker": turn["speaker"], "line": turn["line"], "pcm": silence, "pause": True, "cue": turn["cue"]})
 
                 while not self.voice_queue.empty() or self.active_voice is not None:
                     time.sleep(0.5)
@@ -531,10 +664,10 @@ class BroadcastEngine:
                         self.voice_pos = 0
                     self._write_state(0.0, force=True)
 
-            # Silky exponential broadcast auto-ducking envelope
+            # Silky exponential broadcast auto-ducking envelope + clean distortion-free headroom
             music_bed = max(0.05, min(0.95, float(cfg.get("musicGain", 0.58))))
             duck_floor = max(0.04, min(0.50, float(cfg.get("duckGain", 0.16))))
-            voice_gain = max(0.40, min(1.20, float(cfg.get("voiceGain", 0.96))))
+            voice_gain = max(0.40, min(1.05, float(cfg.get("voiceGain", 0.85))))
             target_gain = duck_floor if speaking_now else music_bed
             alpha = 0.36 if speaking_now else 0.11
             end_gain = self.music_gain + (target_gain - self.music_gain) * alpha
@@ -542,7 +675,10 @@ class BroadcastEngine:
             self.music_gain = end_gain
 
             mixed = m_chunk * ramp + v_chunk * voice_gain
-            mixed = np.tanh(mixed * 1.03) * 0.94
+            # 100% linear below 0.86 (zero odd-order tanh vocal distortion), silky safety knee above 0.86
+            abs_m = np.abs(mixed)
+            over = np.maximum(0.0, abs_m - 0.86)
+            mixed = np.sign(mixed) * (np.minimum(abs_m, 0.86) + 0.08 * np.tanh(over / 0.08))
             pcm_bytes = np.clip(mixed * 32767.0, -32767, 32767).astype(np.int16).tobytes()
 
             try:

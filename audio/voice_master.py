@@ -33,50 +33,74 @@ VOICE_CATALOG = [
 ]
 
 DSP_PRESETS = {
+    "velvet_cohost": (
+        "aresample=44100,"
+        "highpass=f=85,"
+        "deesser=i=0.45:m=0.5:f=0.5:s=o,"
+        "equalizer=f=215:width_type=q:width=1.0:g=2.5,"
+        "equalizer=f=450:width_type=q:width=1.3:g=-1.3,"
+        "equalizer=f=3400:width_type=q:width=1.3:g=-3.8,"
+        "equalizer=f=5800:width_type=q:width=1.5:g=-5.0,"
+        "equalizer=f=7800:width_type=q:width=1.4:g=-4.5,"
+        "lowpass=f=8800:poles=2,"
+        "acompressor=threshold=-20dB:ratio=2.2:attack=14:release=160:makeup=1.0,"
+        "alimiter=limit=0.84:attack=4:release=50,"
+        "loudnorm=I=-16:TP=-2.0:LRA=7.5"
+    ),
     "broadcast_warm": (
+        "aresample=44100,"
         "highpass=f=78,"
-        "equalizer=f=155:width_type=q:width=1.1:g=2.6,"
-        "equalizer=f=420:width_type=q:width=1.4:g=-1.6,"
-        "equalizer=f=3400:width_type=q:width=1.2:g=2.2,"
-        "equalizer=f=7200:width_type=q:width=2.0:g=-1.8,"
-        "equalizer=f=11500:width_type=q:width=0.9:g=1.4,"
-        "acompressor=threshold=-19dB:ratio=3.2:attack=8:release=115:makeup=2,"
-        "alimiter=limit=0.89:attack=3:release=40,"
-        "loudnorm=I=-14:TP=-1.5:LRA=6"
+        "deesser=i=0.30:m=0.45:f=0.5:s=o,"
+        "equalizer=f=155:width_type=q:width=1.1:g=2.4,"
+        "equalizer=f=420:width_type=q:width=1.4:g=-1.5,"
+        "equalizer=f=3400:width_type=q:width=1.2:g=0.6,"
+        "equalizer=f=6800:width_type=q:width=1.8:g=-2.8,"
+        "lowpass=f=9800:poles=2,"
+        "acompressor=threshold=-19dB:ratio=2.6:attack=10:release=135:makeup=1.4,"
+        "alimiter=limit=0.85:attack=4:release=45,"
+        "loudnorm=I=-15.5:TP=-2.0:LRA=7"
     ),
     "cinema_deep": (
+        "aresample=44100,"
         "highpass=f=68,"
-        "equalizer=f=130:width_type=q:width=1.0:g=3.5,"
-        "equalizer=f=380:width_type=q:width=1.3:g=-2.0,"
-        "equalizer=f=3100:width_type=q:width=1.2:g=1.9,"
-        "equalizer=f=7000:width_type=q:width=2.0:g=-2.2,"
-        "equalizer=f=11000:width_type=q:width=0.9:g=1.0,"
-        "acompressor=threshold=-20dB:ratio=3.8:attack=6:release=130:makeup=2.5,"
-        "alimiter=limit=0.89:attack=3:release=40,"
-        "loudnorm=I=-14:TP=-1.5:LRA=5.5"
+        "deesser=i=0.30:m=0.45:f=0.5:s=o,"
+        "equalizer=f=135:width_type=q:width=1.0:g=3.2,"
+        "equalizer=f=380:width_type=q:width=1.3:g=-1.8,"
+        "equalizer=f=3100:width_type=q:width=1.2:g=0.7,"
+        "equalizer=f=6800:width_type=q:width=1.8:g=-3.0,"
+        "lowpass=f=9600:poles=2,"
+        "acompressor=threshold=-20dB:ratio=3.0:attack=8:release=140:makeup=1.8,"
+        "alimiter=limit=0.85:attack=4:release=45,"
+        "loudnorm=I=-15.5:TP=-2.0:LRA=6.5"
     ),
     "crisp_studio": (
-        "highpass=f=90,"
-        "equalizer=f=180:width_type=q:width=1.1:g=1.4,"
+        "aresample=44100,"
+        "highpass=f=88,"
+        "deesser=i=0.40:m=0.5:f=0.5:s=o,"
+        "equalizer=f=195:width_type=q:width=1.1:g=1.8,"
         "equalizer=f=450:width_type=q:width=1.4:g=-1.4,"
-        "equalizer=f=3800:width_type=q:width=1.3:g=2.6,"
-        "equalizer=f=7600:width_type=q:width=2.2:g=-1.6,"
-        "equalizer=f=12000:width_type=q:width=0.9:g=1.8,"
-        "acompressor=threshold=-18dB:ratio=2.8:attack=9:release=110:makeup=1.8,"
-        "alimiter=limit=0.89:attack=3:release=40,"
-        "loudnorm=I=-14:TP=-1.5:LRA=6.5"
+        "equalizer=f=3600:width_type=q:width=1.3:g=-1.5,"
+        "equalizer=f=6600:width_type=q:width=1.8:g=-3.2,"
+        "lowpass=f=9200:poles=2,"
+        "acompressor=threshold=-19dB:ratio=2.3:attack=12:release=145:makeup=1.2,"
+        "alimiter=limit=0.84:attack=4:release=50,"
+        "loudnorm=I=-16:TP=-2.0:LRA=7"
     ),
     "natural_clean": (
+        "aresample=44100,"
         "highpass=f=80,"
-        "acompressor=threshold=-18dB:ratio=2.2:attack=12:release=140:makeup=1,"
-        "loudnorm=I=-14:TP=-1.5:LRA=7"
+        "deesser=i=0.25:m=0.4:f=0.5:s=o,"
+        "lowpass=f=9800:poles=2,"
+        "acompressor=threshold=-19dB:ratio=2.0:attack=14:release=150:makeup=0.8,"
+        "alimiter=limit=0.85:attack=4:release=50,"
+        "loudnorm=I=-16:TP=-2.0:LRA=7.5"
     ),
 }
 
 DEFAULT_VOICE_CONFIG = {
     "musicGain": 0.58,
     "duckGain": 0.16,
-    "voiceGain": 0.96,
+    "voiceGain": 0.85,
     "stingersEnabled": True,
     "banterIntervalSec": 32,
     "personas": {
@@ -90,11 +114,11 @@ DEFAULT_VOICE_CONFIG = {
             "role": "Neal Frazier Tech · Host",
         },
         "ghostbyte": {
-            "voice": "en-US-AvaMultilingualNeural",
-            "backup": "en-US-EmmaMultilingualNeural",
-            "rate": "+1%",
-            "pitch": "+0Hz",
-            "dsp": "crisp_studio",
+            "voice": "en-US-EmmaMultilingualNeural",
+            "backup": "en-US-JennyNeural",
+            "rate": "-2%",
+            "pitch": "-8Hz",
+            "dsp": "velvet_cohost",
             "displayName": "GHOSTBYTE",
             "role": "NullAI Co-Architect",
         },
@@ -188,50 +212,51 @@ def pronounce(text: str) -> str:
 
 
 def synthesize_stinger(kind: str = "ad_stinger") -> np.ndarray:
-    """Zero-dependency pure-NumPy broadcast chime/whoosh stinger (stereo float32 @ 44.1kHz)."""
+    """Zero-dependency pure-NumPy warm broadcast chime/whoosh stinger (stereo float32 @ 44.1kHz, low-passed)."""
+    kernel = np.ones(10, dtype=np.float32) / 10.0
     if kind == "breaking_chime":
         dur = 0.44
         n = int(dur * SR)
         t = np.linspace(0.0, dur, n, endpoint=False, dtype=np.float32)
         sig_l = np.zeros(n, dtype=np.float32)
         sig_r = np.zeros(n, dtype=np.float32)
-        # Crisp broadcast fifth: A4 (440 Hz) -> E5 (659.25 Hz)
-        for onset, freq, pan in [(0.0, 440.0, -0.22), (0.14, 659.25, 0.22)]:
+        # Warm velvet studio fifth: D4 (293.66 Hz) -> A4 (440.0 Hz), minimal upper harmonics
+        for onset, freq, pan in [(0.0, 293.66, -0.20), (0.14, 440.0, 0.20)]:
             mask = t >= onset
             dt = t[mask] - onset
-            env = np.minimum(dt / 0.008, 1.0) * np.exp(-dt * 11.5)
-            tone = (np.sin(2 * np.pi * freq * dt) + 0.28 * np.sin(2 * np.pi * freq * 2.0 * dt)) * env * 0.26
+            env = np.minimum(dt / 0.014, 1.0) * np.exp(-dt * 9.5)
+            tone = (np.sin(2 * np.pi * freq * dt) + 0.14 * np.sin(2 * np.pi * freq * 2.0 * dt)) * env * 0.22
             sig_l[mask] += tone * (0.5 - pan * 0.5)
             sig_r[mask] += tone * (0.5 + pan * 0.5)
+        sig_l = np.convolve(sig_l, kernel, mode="same")
+        sig_r = np.convolve(sig_r, kernel, mode="same")
         return np.stack([sig_l, sig_r], axis=1)
 
-    # Default: ad_stinger — warm D-major-9th studio gold shimmer + gentle stereo swell
+    # Default: ad_stinger — warm D-major-9th studio gold swell, zero harsh high harmonics
     dur = 0.62
     n = int(dur * SR)
     t = np.linspace(0.0, dur, n, endpoint=False, dtype=np.float32)
     sig_l = np.zeros(n, dtype=np.float32)
     sig_r = np.zeros(n, dtype=np.float32)
-    notes = [(0.00, 293.66, -0.35), (0.045, 369.99, -0.12), (0.09, 440.00, 0.12), (0.135, 659.25, 0.35)]
+    notes = [(0.00, 220.00, -0.32), (0.05, 293.66, -0.10), (0.10, 369.99, 0.10), (0.15, 440.00, 0.32)]
     for onset, freq, pan in notes:
         mask = t >= onset
         dt = t[mask] - onset
-        env = np.minimum(dt / 0.012, 1.0) * np.exp(-dt * 6.8)
+        env = np.minimum(dt / 0.018, 1.0) * np.exp(-dt * 6.5)
         tone = (
-            0.70 * np.sin(2 * np.pi * freq * dt)
-            + 0.22 * np.sin(2 * np.pi * freq * 2.0 * dt)
-            + 0.08 * np.sin(2 * np.pi * freq * 3.0 * dt)
-        ) * env * 0.20
+            0.84 * np.sin(2 * np.pi * freq * dt)
+            + 0.14 * np.sin(2 * np.pi * freq * 2.0 * dt)
+        ) * env * 0.18
         sig_l[mask] += tone * (0.55 - pan * 0.45)
         sig_r[mask] += tone * (0.55 + pan * 0.45)
-    # Soft filtered silk whoosh rise into chime
+    # Soft deeply low-passed silk whoosh
     rng = np.random.default_rng(757)
     noise = rng.standard_normal(n).astype(np.float32)
-    # Simple 1-pole lowpass smooth
     w_env = np.sin(np.pi * np.clip(t / 0.28, 0.0, 1.0)) ** 2 * (t < 0.28)
-    whoosh = np.convolve(noise, np.ones(18, dtype=np.float32) / 18.0, mode="same") * w_env * 0.09
-    sig_l += whoosh
-    sig_r += whoosh
-    return np.clip(np.stack([sig_l, sig_r], axis=1), -0.9, 0.9)
+    whoosh = np.convolve(noise, np.ones(48, dtype=np.float32) / 48.0, mode="same") * w_env * 0.05
+    sig_l = np.convolve(sig_l + whoosh, kernel, mode="same")
+    sig_r = np.convolve(sig_r + whoosh, kernel, mode="same")
+    return np.clip(np.stack([sig_l, sig_r], axis=1), -0.82, 0.82)
 
 
 def synthesize_voice_wav(
@@ -253,8 +278,8 @@ def synthesize_voice_wav(
     af = DSP_PRESETS.get(dsp_name, DSP_PRESETS["broadcast_warm"])
 
     spoken = pronounce(text)
-    key = hashlib.sha256(f"{speaker}|{vid}|{rate}|{pitch}|{dsp_name}|{spoken}".encode("utf-8")).hexdigest()[:18]
-    wav_path = out_path if out_path is not None else (TTS_CACHE / f"v2_{speaker}_{key}.wav")
+    key = hashlib.sha256(f"v3|{speaker}|{vid}|{rate}|{pitch}|{dsp_name}|{spoken}".encode("utf-8")).hexdigest()[:18]
+    wav_path = out_path if out_path is not None else (TTS_CACHE / f"v3_{speaker}_{key}.wav")
     if out_path is None and wav_path.is_file() and wav_path.stat().st_size > 4000:
         return wav_path
 
@@ -299,7 +324,7 @@ def synthesize_voice_wav(
     # Keep newest 90 mastered clips in cache
     if out_path is None:
         try:
-            wavs = sorted(TTS_CACHE.glob("v2_*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
+            wavs = sorted(TTS_CACHE.glob("v3_*.wav"), key=lambda p: p.stat().st_mtime, reverse=True)
             for old in wavs[90:]:
                 old.unlink(missing_ok=True)
         except Exception:

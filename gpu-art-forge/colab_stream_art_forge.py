@@ -33,10 +33,13 @@ OUT_DIR = Path(os.environ.get("ART_OUT_DIR", "/content/stream_art_gallery"))
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 pipe = AutoPipelineForText2Image.from_pretrained(
-    "stabilityai/sdxl-turbo", torch_dtype=torch.float16, variant="fp16"
+    "stabilityai/sdxl-turbo", dtype=torch.float16, variant="fp16"
 ).to("cuda")
 pipe.set_progress_bar_config(disable=True)
-pipe.enable_vae_slicing()
+if hasattr(pipe, "enable_vae_slicing"):
+    pipe.enable_vae_slicing()
+elif hasattr(getattr(pipe, "vae", None), "enable_slicing"):
+    pipe.vae.enable_slicing()
 
 PIECES = [
     ("t4-obsidian-citadel", "Obsidian Sovereign Citadel", "SDXL-Turbo CUDA · Architectural Lightscape", "gold",

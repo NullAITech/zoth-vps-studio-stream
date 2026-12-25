@@ -1,0 +1,90 @@
+{
+  "version": "12.0",
+  "forgedAt": "2026-12-15T09:35:39.324951+00:00",
+  "gpu": "Tesla T4",
+  "vramGb": 14.56,
+  "cudaVersion": "13.0",
+  "totalSec": 57.52,
+  "terrainComputeMs": 411.87,
+  "sealComputeMs": 472.16,
+  "skyboxes": [
+    {
+      "id": "obsidian_aurora",
+      "title": "Obsidian Aurora Sanctuary",
+      "file": "skyboxes/obsidian_aurora.jpg",
+      "renderMs": 3894.3,
+      "sizeKb": 64.6
+    },
+    {
+      "id": "solar_forge",
+      "title": "Solar GPU Forge Horizon",
+      "file": "skyboxes/solar_forge.jpg",
+      "renderMs": 1592.5,
+      "sizeKb": 60.5
+    },
+    {
+      "id": "cyber_eclipse",
+      "title": "Quantum Cyber Eclipse",
+      "file": "skyboxes/cyber_eclipse.jpg",
+      "renderMs": 1586.5,
+      "sizeKb": 50.5
+    },
+    {
+      "id": "emerald_citadel",
+      "title": "Emerald Citadel Skyline",
+      "file": "skyboxes/emerald_citadel.jpg",
+      "renderMs": 1680.2,
+      "sizeKb": 40.3
+    }
+  ],
+  "colabArt": [
+    {
+      "id": "t4-obsidian-citadel",
+      "title": "Obsidian Sovereign Citadel",
+      "subtitle": "Colab Tesla T4 CUDA \u00b7 Architectural Lightscape",
+      "shader": "stabilityai/sdxl-turbo",
+      "gpu": "Tesla T4",
+      "vramGb": 14.56,
+      "accent": "gold",
+      "stillSize": "1280x720",
+      "renderMs": 3418.4,
+      "worldUrl": "/world-asset/colab-art/t4-obsidian-citadel.jpg"
+    },
+    {
+      "id": "t4-quantum-reef",
+      "title": "Bioluminescent Quantum Reef",
+      "subtitle": "Colab Tesla T4 CUDA \u00b7 Generative Organic Form",
+      "shader": "stabilityai/sdxl-turbo",
+      "gpu": "Tesla T4",
+      "vramGb": 14.56,
+      "accent": "cyan",
+      "stillSize": "1280x720",
+      "renderMs": 3346.4,
+      "worldUrl": "/world-asset/colab-art/t4-quantum-reef.jpg"
+    },
+    {
+      "id": "t4-cyber-astrolabe",
+      "title": "Celestial Brass Astrolabe",
+      "subtitle": "Colab Tesla T4 CUDA \u00b7 Orbital Mechanical Art",
+      "shader": "stabilityai/sdxl-turbo",
+      "gpu": "Tesla T4",
+      "vramGb": 14.56,
+      "accent": "gold",
+      "stillSize": "1280x720",
+      "renderMs": 4096.7,
+      "worldUrl": "/world-asset/colab-art/t4-cyber-astrolabe.jpg"
+    },
+    {
+      "id": "t4-emerald-monolith",
+      "title": "Emerald Data Monolith",
+      "subtitle": "Colab Tesla T4 CUDA \u00b7 Minimalist Sculpture",
+      "shader": "stabilityai/sdxl-turbo",
+      "gpu": "Tesla T4",
+      "vramGb": 14.56,
+      "accent": "em",
+      "stillSize": "1280x720",
+      "renderMs": 6162.4,
+      "worldUrl": "/world-asset/colab-art/t4-emerald-monolith.jpg"
+    }
+  ]
+}

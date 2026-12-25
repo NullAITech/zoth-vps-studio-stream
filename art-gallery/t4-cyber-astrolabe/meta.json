@@ -1,0 +1,12 @@
+{
+  "id": "t4-cyber-astrolabe",
+  "title": "Celestial Brass Astrolabe",
+  "subtitle": "Colab Tesla T4 CUDA \u00b7 Orbital Mechanical Art",
+  "shader": "stabilityai/sdxl-turbo",
+  "gpu": "Tesla T4",
+  "vramGb": 14.56,
+  "accent": "gold",
+  "stillSize": "1280x720",
+  "renderMs": 4096.7,
+  "worldUrl": "/world-asset/colab-art/t4-cyber-astrolabe.jpg"
+}

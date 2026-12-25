@@ -5,16 +5,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const BASE = (process.env.VPS_STUDIO_URL || 'http://127.0.0.1:8799').replace(/\/$/, '');
-const TAILNET_URL = 'https://zothos.tailb0828c.ts.net:8799/studio';
+const BASE = (process.env.VPS_STUDIO_URL || 'http://127.0.0.1:8795').replace(/\/$/, '');
+const TAILNET_URL = process.env.STREAM_TAILNET_URL || 'http://127.0.0.1:8799/studio';
 
 function usage() {
-  console.log(`vps-studio — Zoth Sovereign VPS Broadcast Studio CLI (v10.0)
+  console.log(`vps-studio — Zoth Sovereign VPS Broadcast Studio CLI (v12.5)
 
 Usage:
   vps-studio status [--json]
   vps-studio url
-  vps-studio scene <auto|bridge|empire|forge|topology|velocity|ecosystem|art|sponsor> [cycleSec]
+  vps-studio scene <auto|bridge|empire|forge|topology|velocity|ecosystem|art|sponsor|phone> [cycleSec]
+  vps-studio world <camera|popup|focus|atmosphere|event|celebrate|status> [value]
+  vps-studio phone [status|show] [holderAgent]
   vps-studio art <gpu_gallery|clifford|mandala|flow_silk> [pieceId]
   vps-studio cinema <on|off> [dither:on|off]
   vps-studio ads
@@ -36,7 +38,7 @@ Usage:
   vps-studio snap [output.png]
 
 Environment:
-  VPS_STUDIO_URL  Base URL (default: http://127.0.0.1:8799)`);
+  VPS_STUDIO_URL  Base URL (default: http://127.0.0.1:8795)`);
 }
 
 async function getJson(p) {
@@ -112,6 +114,24 @@ try {
     const cycleSec = args[2] ? Number(args[2]) : undefined;
     const out = await postJson('/api/control/scene', { mode, ...(cycleSec ? { cycleSec } : {}) });
     console.log(JSON.stringify(out));
+  } else if (cmd === 'world') {
+    const sub = args[1] || 'status';
+    if (sub === 'status') console.log(JSON.stringify(await getJson('/api/world'), null, 2));
+    else if (sub === 'camera') console.log(JSON.stringify(await postJson('/api/control/world', { camera: args[2] || 'auto' })));
+    else if (sub === 'popup') console.log(JSON.stringify(await postJson('/api/control/world', { popupMode: args[2] || 'auto_narration' })));
+    else if (sub === 'focus') console.log(JSON.stringify(await postJson('/api/control/world', { focusChar: args[2] === 'auto' ? null : (args[2] || null) })));
+    else if (sub === 'atmosphere') console.log(JSON.stringify(await postJson('/api/control/world', { atmosphere: args[2] || 'auto' })));
+    else if (sub === 'event') console.log(JSON.stringify(await postJson('/api/control/world/event', { event: args[2] || 'pulse_wave' })));
+    else if (sub === 'celebrate') console.log(JSON.stringify(await postJson('/api/control/world', { celebrate: true })));
+    else throw new Error('Usage: vps-studio world <camera|popup|focus|atmosphere|event|celebrate|status> [value]');
+  } else if (cmd === 'phone') {
+    const sub = args[1] || 'status';
+    if (sub === 'show') {
+      const holder = args[2] || undefined;
+      console.log(JSON.stringify(await postJson('/api/control/world/event', { event: 'cursorz_phone_cam', payload: holder ? { holder } : {} })));
+    } else {
+      console.log(JSON.stringify(await getJson('/api/phone-feed'), null, 2));
+    }
   } else if (cmd === 'art') {
     const mode = args[1] || 'gpu_gallery';
     const pieceId = args[2] === 'auto' ? null : (args[2] || undefined);

@@ -1,68 +1,137 @@
-# Zoth Sovereign VPS Studio Stream GUI (v10.0)
+<p align="center">
+  <img src="assets/hero-banner.png" alt="Zoth VPS Studio Stream v15.0 — 24/7 Headless Broadcast Control Room" width="100%">
+</p>
 
-Zero-dependency Node.js 22 + `node:sqlite` broadcast studio engine powering the 24/7 Sovereign VPS livestream (`1280×720@30fps` via `Xvfb :99` + headless Chromium kiosk + `audio-engine.py` v2.0 + `ffmpeg` RTMP), hardware NVIDIA GPU digital art forge, broadcast ad spaces & QR server, neural radio voice mastering lab, and the installable PWA **Studio Broadcast Director** web console (`/studio`).
+<h1 align="center">Zoth VPS Studio Stream</h1>
 
-## What It Does
-- **On-Air Broadcast HUD (`/`)**: Fixed `1280×720` broadcast canvas with self-hosted WOFF2 typography (`Syne`, `Space Grotesk`, `JetBrains Mono`), live 12-track autonomous fleet rail, **8 rotating scenes** (`01 BRIDGE`, `02 EMPIRE`, `03 FORGE`, `04 TOPO`, `05 VELOCITY`, `06 APPS`, `07 ART LAB`, `08 SPONSOR`), Dual-Layer U+2800 3D Braille Astrolabe, tangent-space normal-mapped PBR sphere, 3 live co-host/announcer decks (`1NC0GN30 × GHOSTBYTE × STUDIO ANNOUNCER`) with 24-bar mirrored spectrum, Broadcast Lower-Third Chyron v2, active Rundown Cue pill, and SSE zero-downtime hot-reload.
-- **GPU Digital Art Lab (`gpu-art-forge/` + `Scene 07 · ART LAB`)**:
-  - Hardware-accelerated OpenGL 4.6 GLSL raymarching forge compiled for local **NVIDIA Quadro P1000** (`gpu-art-forge/gpu_art_forge.c`), producing 6 `1280×720` stills and 48-frame looping WebP animations (`Obsidian Cathedral`, `Quantum Mandelbulb`, `Liquid Gold Silk`, `Crystalline Voronoi`, `Hyperbolic Torus`, `Bayer Cyber Horizon`), plus a Colab Tesla T4 SDXL-Turbo generator (`gpu-art-forge/colab_stream_art_forge.py`).
-  - Three live 30fps audio-BPM & voice-reactive procedural art engines (`Clifford Strange Attractor`, `Sacred Cymatics Mandala`, `Liquid Gold Flow Silk`), plus **Full-Canvas Cinema Art Takeover** and optional Bayer 4×4 dither studio overlay.
-- **Broadcast Ads & Ad Spaces (`lib/ads.mjs` + `lib/qr.mjs` + `Scene 08 · SPONSOR`)**:
-  - Zero-dependency ISO QR Code SVG generator (`/api/qr.svg`, OpenCV-verified) + full impression & break ledger.
-  - **Ad Space 1**: Persistent Right-Rail Corner Sponsor Dock with rotating scannable QR cards.
-  - **Ad Space 2**: Sliding Sponsored Lower-Third L-Bar Banner with QR & live countdown bar.
-  - **Ad Space 3**: `Scene 08 · SPONSOR` Commercial Break stage + optional Full-Screen Commercial Takeover + synchronized **Studio Announcer** voice ad-read with stereo broadcast stinger.
-  - 8 ready-to-air sponsor creatives (including `"Sponsor This Stream"` media kit) + full CRUD Ad Manager and auto-break scheduler in `/studio`.
-- **High-Quality Studio Voices v2.0 (`audio/audio-engine.py` + `audio/voice_master.py`)**:
-  - Upgraded neural voices (`1NC0GN30` → `en-US-AndrewMultilingualNeural`, `GHOSTBYTE` → `en-US-AvaMultilingualNeural`, `STUDIO ANNOUNCER` → `en-US-ChristopherNeural`) hot-configurable via `/tmp/zoth-stream-voice-cfg.json`.
-  - 4 multi-band broadcast radio DSP mastering chains (`broadcast_warm`, `cinema_deep`, `crisp_studio`, `natural_clean` mastered to `-14 LUFS` via `ffmpeg` high-pass/de-mud/presence EQ/de-esser/compressor/loudnorm) + pure-NumPy stereo procedural broadcast stingers (`ad_stinger`, `breaking_chime`).
-  - Live **in-browser headphone voice audition** (`POST /api/voice/preview` → real mastered `audio/wav`).
-- **Studio Broadcast Director GUI (`/studio` & `/control`)**: Installable PWA with Single & ATEM Split A/B Studio Mode, rolling EPYC CPU & mic sparklines, 8-Scene switcher (`0`, `1–8`, `K`, `R`), GPU Art Lab Director, Broadcast Ad Spaces & Sponsor Manager, Studio Voice Lab with headphone audition, Timed Show Rundown Sequencer (including `gpu_art_showcase`), 16-pack PBR spotlight picker, Chyron Presets, custom ticker, and secret-redacted Broadcast Logs.
+<p align="center">
+  <strong>Headless 24/7 1280×720@30fps X livestream engine running on a sovereign Linux VPS.</strong><br>
+  Zero-dependency Node.js 22 HUD · Xvfb + Chromium · FFmpeg RTMP · Python neural co-host audio · 6 rotating stages · 20-ad engine.
+</p>
 
-## How It Works
-- Reads live SQLite state from `/home/zoth/agents/state.db`, Quest 3S PBR packs from `/home/zoth/vr-workspace/gpu-assets`, and hardware-rendered GPU loops from `/home/zoth/stream/art-gallery`.
-- Coordinates with `/home/zoth/stream/audio-engine.py` v2.0 via `/tmp/zoth-stream-audio-state.json` (read), `/tmp/zoth-stream-cmd.json` (atomic commands: `skip`, `track`, `say` with `speaker` & `stinger`), and `/tmp/zoth-stream-voice-cfg.json` (hot-reloaded voice/DSP/mix settings).
-- Pushes instant `<50ms` updates to Chromium kiosk and `/studio` sessions over Server-Sent Events (`GET /api/events`).
-- Decoupled from `zoth-vps-broadcaster.service` via `Wants=zoth-vps-stream-hud.service`, so HUD/Studio restarts never drop the live RTMP broadcast.
-
-## HTTP Endpoints
-- `GET /` — `1280×720` Broadcast HUD (`?scene=bridge|empire|forge|topology|velocity|ecosystem|art|sponsor`)
-- `GET /studio`, `GET /control` — Studio Broadcast Director Console
-- `GET /health`, `/manifest.json`, `/icon.svg`, `/fonts/*`, `/art-asset/*`, `/gpu-asset/*`
-- `GET /api/telemetry`, `/api/audio`, `/api/playlist`, `/api/art`, `/api/ads`, `/api/voice`, `/api/qr.svg?text=...`, `/api/rundown`, `/api/presets`, `/api/logs`, `/api/events`, `/api/snapshot.png`
-- `POST /api/control/{scene,pbr,art,ads,ad-banner,ad-break,voice,alert,presets,rundown,ticker,ecosystem,audio,macro,reload}`
-- `POST /api/voice/preview` — Synthesizes and returns mastered `audio/wav` for instant director audition
-
-## ZothOS CLI (`vps-studio`)
-```bash
-vps-studio status [--json]
-vps-studio url
-vps-studio scene auto|bridge|empire|forge|topology|velocity|ecosystem|art|sponsor [cycleSec]
-vps-studio art gpu_gallery|clifford|mandala|flow_silk [pieceId|auto]
-vps-studio cinema on|off [dither:on|off]
-vps-studio ads
-vps-studio ad-lbar [adId|auto] [durationSec]
-vps-studio ad-break [adId|auto] [stage|full] [durationSec] [novoice]
-vps-studio ad-clear
-vps-studio macro ship_spotlight|pbr_showcase|empire_green|velocity_pulse|return_auto
-vps-studio rundown full_showcase|ship_special|pbr_tour|gpu_art_showcase|next|stop|status
-vps-studio alert "<headline>" "[detail]" [gold|cyan|em|crimson] [durationSec]
-vps-studio alert-clear
-vps-studio say 1nc0gn30|ghostbyte|announcer "<message>" [ad_stinger|breaking_chime]
-vps-studio voice
-vps-studio track <1-12>
-vps-studio skip
-vps-studio pbr <slug|auto>
-vps-studio ticker "<bulletin|clear>"
-vps-studio logs
-vps-studio reload
-vps-studio snap [output.png]
-```
-
-## Verification & Testing
-```bash
-node --no-warnings test-studio-suite.mjs
-```
+<p align="center">
+  <a href="https://zoth.tech"><img src="https://img.shields.io/badge/Zoth-zoth.tech-F5B82E?style=flat-square&labelColor=06090F" alt="Zoth"></a>
+  <a href="https://www.nealfrazier.tech/autopilot-100/"><img src="https://img.shields.io/badge/100_Websites_S3-99%2F100_Live-22D3EE?style=flat-square&labelColor=06090F" alt="100 Websites S3"></a>
+  <a href="https://1nc0gn30.github.io/autopilot-100-museum/"><img src="https://img.shields.io/badge/100--Site_Hall-3D_CRT_Museum-E4C78D?style=flat-square&labelColor=06090F" alt="100-Site Hall"></a>
+  <a href="https://buy.stripe.com/3cIfZg27PdKo2D64Ocfw40X"><img src="https://img.shields.io/badge/Support-Buy_Us_a_Coffee-10B981?style=flat-square&labelColor=06090F" alt="Buy Us a Coffee"></a>
+</p>
 
 ---
-Engineered by Neal Frazier Tech (@1nc0gn30) • NullAI Platform
+
+## Live Broadcast Showcase
+
+<p align="center">
+  <img src="assets/showcase.gif" alt="Animated 6-stage broadcast showcase across Sites, Hall, GPU, Ads, World, and Instagram" width="100%">
+</p>
+
+> Full-resolution H.264 clip: [`assets/showcase.mp4`](assets/showcase.mp4) · 15s motion-graphics prompt: [`prompts/motion_graphics_showreel.md`](prompts/motion_graphics_showreel.md)
+
+### 6 Rotating Broadcast Stages (`?stage=sites|hall|gpu|promo|world|social`)
+
+| Stage | Purpose | Live Frame |
+| --- | --- | --- |
+| **`01 SITES`** | Live scaled browser preview of the 100 Websites S3 sprint (`99/100` live) with real line/KB/model telemetry and QR code | ![01 Sites stage showing live orbital dipole ring simulation](assets/stage-01-sites.jpg) |
+| **`02 HALL`** | Showcase for exhibit `#100` (*The 100-Site Hall*) — obsidian-ivory 3D gallery with proximity CRT TVs and Cinema Modal | ![02 Hall stage showcasing the 3D obsidian-ivory museum](assets/stage-02-hall.jpg) |
+| **`03 GPU`** | Raymarched shaders & Google Colab Tesla T4 CUDA gallery (`52` runs, `16` Quest 3S PBR packs, `10` raymarched works, `$0` idle) | ![03 GPU stage displaying Obsidian Gold Cathedral raymarched loop](assets/stage-03-gpu.jpg) |
+| **`04 ADS`** | Live **20-ad engine** (`zoth.tech`, `notified.space`, `rawrai.fun`, `757tech.pro`, etc.) beside the 12-tile daily product stack | ![04 Ads stage with AD 01/20 card and 12-tile stack grid](assets/stage-04-ads.jpg) |
+| **`05 WORLD`** | Unobstructed 3D World of Zoth canvas (`world-engine.js`) with GhostByte aurora, tactical radar, and GPU Art Monolith | ![05 World stage showing unobstructed 3D World of Zoth](assets/stage-05-world.png) |
+| **`06 IG`** | Last 5 public cropped `@dinorawrai` Instagram reel covers (`B02–T02`) beside the tool-mapped next-to-generate queue | ![06 IG stage showing 5 cropped DinoRAWR reels and queue](assets/stage-06-ig.jpg) |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph VPS["Sovereign Linux VPS (127.0.0.1)"]
+    HUD["hud-server.mjs (Node 22, :8799)\nSSE Bus · APIs · QR · Assets"]
+    XVFB["Xvfb :99 (1280×720×24)"]
+    CHROME["Chromium Kiosk\n6-Stage Broadcast HUD"]
+    AUD["audio/audio-engine.py\nMusic · Neural TTS · Gemini Helium Medium"]
+    FF["FFmpeg (libx264 veryfast)\n4000k CBR · AAC 192k · 30fps"]
+  end
+  HUD -->|HTML/SSE/Telemetry| CHROME
+  CHROME -->|X11 Framebuffer| XVFB
+  XVFB -->|x11grab| FF
+  AUD -->|PCM 44.1kHz Stereo| FF
+  FF -->|FLV / RTMP| X["X Live (rtmp://...)"]
+```
+
+- **Zero external Node runtime dependencies** — pure Node.js 22 HTTP, SSE, `node:sqlite`, and static asset serving (`/fonts/*`, `/social-asset/*`, `/art-asset/*`, `/gpu-asset/*`).
+- **Self-hosted typography** — `Bricolage Grotesque` (display), `Inter` (body/subtitles), `JetBrains Mono` (`tabular-nums` data), and `Space Grotesk` served locally as `.woff2` with zero CDN calls during broadcast.
+- **Speaker-aware lower-third** — cyan `GB` (`GHOSTBYTE`), gold `1N` (`1NC0GN30`), emerald `SA` (`STUDIO ANNOUNCER`), live inline highlighting, track progress bar, and seamless marquee ticker.
+- **Auto-healing watchdog** — `broadcast.sh` monitors Chromium liveness, SSE connectivity, and renderer FD/RSS ceilings while keeping FFmpeg RTMP live.
+
+---
+
+## Zero-Lag Performance Engineering
+
+Measured on the live `1280×720@30fps` VPS Xvfb/RTMP pipeline:
+
+| Process | Before (`v12`) | After (`v15`) | Change |
+| --- | --- | --- | --- |
+| `chromium --type=renderer` | `109%` CPU / `7.2%` RAM | `26–39%` CPU / `1.2–1.9%` RAM | **~64–76% lower CPU** |
+| `ffmpeg` (`libx264`) | `64.4%` CPU / `1.2%` RAM | `37.6–39.1%` CPU / `0.7–0.8%` RAM | **~40% lower CPU** |
+| `chromium --type=gpu-process` | `31.8%` CPU | `< 1%` (off top list) | **eliminated** |
+
+Key optimizations:
+- Removed `backdrop-filter: blur(...)`, full-screen scanline overlays, and animated `box-shadow` borders.
+- Pauses the 3D Canvas2D loop (`world.setPaused(true)`) whenever Stages 1–4 or 6 cover it.
+- Unloads the Stage 1 preview `<iframe>` (`about:blank`) whenever switching off `01 SITES`.
+- Tuned `libx264` to `veryfast / threads=4 / bf=1 / rc-lookahead=10 / aq-mode=1 / 4000k` (High L4.1, CFR 30fps).
+
+---
+
+## Quick Start & Configuration
+
+All secrets stay strictly outside the repository (use environment files such as `~/.config/zoth-stream/rtmp.env`).
+
+```bash
+# 1. Start the local HUD + Studio Director API
+STREAM_HUD_PORT=8799 node --no-warnings hud-server.mjs
+
+# 2. Run the full 175-assertion verification suite
+node --no-warnings test-studio-suite.mjs
+
+# 3. Preview any individual broadcast stage in your browser
+open "http://127.0.0.1:8799/?stage=sites"   # sites | hall | gpu | promo | world | social
+open "http://127.0.0.1:8799/studio"        # Director Console
+```
+
+### Environment Variables
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `STREAM_HUD_PORT` | `8799` | HTTP port for the HUD, Studio Console, and APIs |
+| `STREAM_HUD_HOST` | `127.0.0.1` | Bind address (keep loopback-only behind SSH tunnel/reverse proxy) |
+| `STREAM_DISPLAY` | `:99` | Xvfb display used by Chromium and FFmpeg `x11grab` |
+| `STREAM_TAILNET_URL` | `http://127.0.0.1:8799/studio` | Optional private console URL used by `bin/vps-studio` |
+| `RTMP_URL` / `RTMP_KEY` | *(in `rtmp.env`)* | RTMP ingest endpoint & secret stream key (never commit!) |
+
+---
+
+## Security & Secret Hygiene
+
+- `.gitignore` excludes `*.env`, `rtmp.env`, `__pycache__/`, `*.pyc`, `*.pid`, `*.log`, and `*.db`.
+- No VPS IP addresses, Tailscale hostnames, RTMP stream keys, OAuth tokens, or private API credentials are stored in this repository.
+- Live audio log endpoints automatically redact `rtmp://` keys and `Bearer` tokens (verified by `test-studio-suite.mjs`).
+
+---
+
+## Related Projects
+
+- **Unified Zoth**: [zoth.tech](https://zoth.tech) · [github.com/NullAITech/zoth](https://github.com/NullAITech/zoth)
+- **NullAI Platform**: [nullai.tech](https://nullai.tech) · [github.com/NullAITech](https://github.com/NullAITech)
+- **100 Websites S3 Live Tracker**: [nealfrazier.tech/autopilot-100](https://www.nealfrazier.tech/autopilot-100/)
+- **#100 The 100-Site Hall (3D CRT Museum)**: [1nc0gn30.github.io/autopilot-100-museum](https://1nc0gn30.github.io/autopilot-100-museum/)
+- **Notified (Offline Android Vault)**: [notified.space](https://notified.space)
+- **RAWR / DinoRAWR AI Basics**: [rawrai.fun](https://rawrai.fun) (`@dinorawrai`)
+
+---
+
+## Support & Attribution
+
+Engineered by **Neal Frazier Tech** ([@1nc0gn30](https://github.com/1nc0gn30)) • **NullAI Platform** ([nullai.tech](https://nullai.tech)).  
+All tools stay **100% free and open-access with zero paywalls**.
+
+- ☕ **Buy Us a Coffee**: [buy.stripe.com](https://buy.stripe.com/3cIfZg27PdKo2D64Ocfw40X)

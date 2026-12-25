@@ -18,6 +18,7 @@ import {
   HUD_VERSION,
   GPU_DIR,
   ART_DIR,
+  WORLD_ASSETS_DIR,
   AUDIO_PY_BIN,
   PORT,
   HOST,
@@ -31,11 +32,19 @@ import {
   ECOSYSTEM_FILE,
   PRESETS_FILE,
   ART_STATE_FILE,
+  WORLD_STATE_FILE,
   VOICE_CFG_FILE,
   SNAPSHOT_FILE,
+  PHONE_FEED_FILE,
+  PHONE_FRAME_DIR,
   VALID_SCENES,
   VALID_ALERT_STYLES,
   VALID_ART_MODES,
+  VALID_CAMERAS,
+  VALID_CHARACTERS,
+  VALID_POPUP_MODES,
+  VALID_ATMOSPHERES,
+  VALID_WORLD_EVENTS,
   VOICE_CATALOG,
   PWA_ICON_SVG,
   PWA_MANIFEST,
@@ -51,6 +60,9 @@ import {
   getChyronPresets,
   getArtGallery,
   getArtState,
+  getWorldState,
+  getPhoneFeed,
+  getColabForgeManifest,
   getVoiceConfig,
 } from './lib/telemetry.mjs';
 import { createRundownController } from './lib/rundown.mjs';
@@ -60,7 +72,10 @@ import { STUDIO_HTML } from './lib/studio-html.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FONTS_DIR = path.join(__dirname, 'fonts');
+const SOCIAL_MEDIA_DIR = path.join(__dirname, 'social-media');
 const LOCAL_ART_DIR = path.join(__dirname, 'art-gallery');
+const LOCAL_WORLD_ASSETS_DIR = path.join(__dirname, 'world-assets');
+const WORLD_ENGINE_JS = path.join(__dirname, 'lib', 'world-engine.js');
 const VOICE_MASTER_PY = path.join(__dirname, 'audio', 'voice_master.py');
 
 let reloadNonce = 0;
@@ -90,12 +105,12 @@ if (process.env.STREAM_SKIP_PROBES !== '1') {
   probeTimer.unref();
 }
 
-function readBodyJson(req) {
+function readBodyJson(req, maxBytes = 32768) {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 32768) {
+      if (raw.length > maxBytes) {
         reject(new Error('Body too large'));
         req.destroy();
       }
@@ -120,7 +135,285 @@ export function createStudioServer() {
   const rundown = createRundownController(broadcastEvent);
   const ads = createAdController(broadcastEvent);
 
-  return http.createServer(async (req, res) => {
+  // Live 100-Websites Dev Preview watcher (streams real file deltas + rendered HTML to the HUD iframe)
+  const AUTOPILOT_QUEUE_FILE = process.env.AUTOPILOT_QUEUE_FILE || '/home/zoth/agents/autopilot-100-queue.json';
+  const AUTOPILOT_BUILDS_DIR = process.env.AUTOPILOT_BUILDS_DIR || '/home/zoth/agents/autopilot-builds';
+  const devPreview = {
+    enabled: true,
+    seq: 0,
+    dirName: '',
+    siteId: 0,
+    name: '',
+    day: 0,
+    category: '',
+    host: '',
+    status: 'Idle',
+    model: 'gemini-helium-medium',
+    sizeBytes: 0,
+    lineCount: 0,
+    deltaBytes: 0,
+    deltaLines: 0,
+    lastMtimeMs: 0,
+    lastChangeAt: 0,
+    tailLines: [],
+    liveCount: 0,
+    builtCount: 0,
+    totalCount: 100,
+    plannedUrl: '',
+    updatedAt: 0,
+  };
+
+  function safeTailLines(filePath) {
+    try {
+      const fd = fs.openSync(filePath, 'r');
+      const st = fs.fstatSync(fd);
+      const readLen = Math.min(st.size, 2048);
+      const buf = Buffer.alloc(readLen);
+      fs.readSync(fd, buf, 0, readLen, Math.max(0, st.size - readLen));
+      fs.closeSync(fd);
+      return buf.toString('utf8')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 1)
+        .slice(-2)
+        .map((l) => l.slice(0, 110));
+    } catch {
+      return [];
+    }
+  }
+
+  function countFileLines(filePath) {
+    try {
+      const data = fs.readFileSync(filePath);
+      let n = 1;
+      for (let i = 0; i < data.length; i++) if (data[i] === 10) n++;
+      return n;
+    } catch {
+      return 0;
+    }
+  }
+
+  let carouselIdx = 0;
+  let lastCarouselFlip = 0;
+  const WEBGL_HEAVY_SLUGS = new Set(['glass-caustics-pool', 'ferrofluid-monolith', 'pointcloud-monument-walk', 'reaction-diffusion-coral', 'brutalist-neon-sign-room', 'glass-labyrinth-mirror', 'volumetric-fog-archive']);
+
+  function scanDevPreview(forceBroadcast = false) {
+    try {
+      const q = readJsonSafe(AUTOPILOT_QUEUE_FILE, null);
+      const sites = Array.isArray(q?.sites) ? q.sites : [];
+      if (sites.length) {
+        devPreview.totalCount = sites.length;
+        devPreview.liveCount = sites.filter((s) => s.status === 'Live').length;
+        devPreview.builtCount = sites.filter((s) => s.status === 'Built' || s.status === 'Live').length;
+      }
+
+      let targetDir = '';
+      let targetMeta = null;
+      const nowMs = Date.now();
+
+      // 1. Prefer site actively In Progress ONLY if started/updated within the last 10 minutes
+      const inProg = sites.find((s) => {
+        if (s.status !== 'In Progress') return false;
+        const started = s.startedAt ? Date.parse(s.startedAt) : 0;
+        return started > 0 && (nowMs - started) < 600_000;
+      });
+      if (inProg) {
+        const cand = `${String(inProg.id).padStart(3, '0')}-${inProg.slug}`;
+        const idx = path.join(AUTOPILOT_BUILDS_DIR, cand, 'index.html');
+        if (fs.existsSync(idx)) {
+          targetDir = cand;
+          targetMeta = inProg;
+        }
+      }
+
+      // 2. Otherwise rotate a LIVE showcase carousel across shipped non-WebGL-only sites every 38s
+      if (!targetDir && fs.existsSync(AUTOPILOT_BUILDS_DIR)) {
+        const builtDirs = [];
+        for (const name of fs.readdirSync(AUTOPILOT_BUILDS_DIR)) {
+          if (!/^[a-zA-Z0-9._-]+$/.test(name)) continue;
+          const idx = path.join(AUTOPILOT_BUILDS_DIR, name, 'index.html');
+          try {
+            const st = fs.statSync(idx);
+            if (!st.isFile() || st.size < 1500) continue;
+            const idNum = parseInt(name.split('-')[0], 10);
+            const meta = sites.find((s) => Number(s.id) === idNum) || null;
+            if (meta && WEBGL_HEAVY_SLUGS.has(meta.slug)) continue;
+            builtDirs.push({ name, mtimeMs: st.mtimeMs, size: st.size, meta });
+          } catch {}
+        }
+        if (builtDirs.length) {
+          // Focus on the newest 18 shipped sites in rotation so viewers always see fresh builds
+          builtDirs.sort((a, b) => b.mtimeMs - a.mtimeMs);
+          const pool = builtDirs.slice(0, 18);
+          if (!lastCarouselFlip || (nowMs - lastCarouselFlip) >= 38_000) {
+            carouselIdx = (carouselIdx + 1) % pool.length;
+            lastCarouselFlip = nowMs;
+          }
+          const pick = pool[carouselIdx % pool.length];
+          targetDir = pick.name;
+          targetMeta = pick.meta;
+        }
+      }
+
+      if (!targetDir) {
+        devPreview.updatedAt = Date.now();
+        return devPreview;
+      }
+
+      const idxPath = path.join(AUTOPILOT_BUILDS_DIR, targetDir, 'index.html');
+      const st = fs.statSync(idxPath);
+      const changed = (targetDir !== devPreview.dirName) || (st.size !== devPreview.sizeBytes) || (Math.floor(st.mtimeMs) !== Math.floor(devPreview.lastMtimeMs));
+
+      if (changed) {
+        const prevSize = targetDir === devPreview.dirName ? devPreview.sizeBytes : 0;
+        const prevLines = targetDir === devPreview.dirName ? devPreview.lineCount : 0;
+        const newLines = countFileLines(idxPath);
+        devPreview.dirName = targetDir;
+        devPreview.sizeBytes = st.size;
+        devPreview.lineCount = newLines;
+        devPreview.deltaBytes = prevSize > 0 ? st.size - prevSize : st.size;
+        devPreview.deltaLines = prevLines > 0 ? newLines - prevLines : newLines;
+        devPreview.lastMtimeMs = st.mtimeMs;
+        devPreview.lastChangeAt = Date.now();
+        devPreview.tailLines = safeTailLines(idxPath);
+        devPreview.seq += 1;
+      }
+
+      if (targetMeta) {
+        devPreview.siteId = Number(targetMeta.id || 0);
+        devPreview.name = String(targetMeta.name || targetDir);
+        devPreview.day = Number(targetMeta.day || 0);
+        devPreview.category = String(targetMeta.category || '');
+        devPreview.host = String(targetMeta.host || '');
+        devPreview.status = String(targetMeta.status || 'Built');
+        devPreview.model = String(targetMeta.builtModel || 'gemini-helium-medium');
+        devPreview.plannedUrl = String(targetMeta.liveUrl || targetMeta.plannedUrl || '');
+        devPreview.liveUrl = String(targetMeta.liveUrl || targetMeta.plannedUrl || '');
+      } else if (!devPreview.name) {
+        devPreview.name = targetDir;
+      }
+      const nextSite = sites.find((s) => s.status === 'Planned');
+      devPreview.nextUp = nextSite
+        ? { id: Number(nextSite.id), name: String(nextSite.name), day: Number(nextSite.day), category: String(nextSite.category || '') }
+        : null;
+      devPreview.qrUrl = devPreview.liveUrl
+        ? `/api/qr.svg?text=${encodeURIComponent(devPreview.liveUrl)}`
+        : '';
+
+      devPreview.updatedAt = Date.now();
+      if ((changed || forceBroadcast) && sseClients.size) {
+        broadcastEvent({ type: 'dev_preview', preview: getDevPreviewPayload() });
+      }
+    } catch {}
+    return devPreview;
+  }
+
+  function getDevPreviewPayload() {
+    const ageSec = devPreview.lastChangeAt > 0 ? Math.max(0, Math.round((Date.now() - devPreview.lastChangeAt) / 1000)) : 99999;
+    return {
+      ...devPreview,
+      ageSec,
+      isBuilding: devPreview.status === 'In Progress' || ageSec < 30,
+      iframeUrl: devPreview.dirName ? `/api/dev-preview/site/${encodeURIComponent(devPreview.dirName)}/?v=${devPreview.seq}` : '',
+    };
+  }
+
+  scanDevPreview(false);
+  if (process.env.STREAM_SKIP_PROBES !== '1') {
+    const devPreviewTimer = setInterval(() => scanDevPreview(false), 2500);
+    devPreviewTimer.unref();
+  }
+
+  // <250ms Real-Time Narration -> Spatial Pop-Up Window SSE Cue Bus
+  let lastAudioSig = '';
+  let lastAudioPushAt = 0;
+  const audioCuePoller = setInterval(() => {
+    if (!sseClients.size) return;
+    const raw = readJsonSafe(AUDIO_STATE_FILE, null);
+    if (!raw) return;
+    const speaking = Boolean(raw.host?.speaking);
+    const sig = `${speaking}|${raw.host?.speaker || ''}|${raw.cue?.window || ''}|${raw.cue?.camera || ''}|${raw.host?.line || ''}|${raw.track?.index || 0}`;
+    const now = Date.now();
+    if (sig !== lastAudioSig || (speaking && now - lastAudioPushAt >= 320)) {
+      lastAudioSig = sig;
+      lastAudioPushAt = now;
+      broadcastEvent({
+        type: 'audio_cue',
+        engineVersion: raw.engineVersion || '2.2.0',
+        host: raw.host || null,
+        cue: raw.cue || null,
+        track: raw.track || null,
+      });
+    }
+  }, 220);
+  audioCuePoller.unref();
+
+  // Live Broadcast Showrunner: periodically triggers live Zoth Cursorz x Muse Phone Cam voice callouts
+  // and dynamic ship chyrons without ever touching FFmpeg RTMP!
+  let phoneSpotlightSeq = 0;
+  let chyronRotIdx = 0;
+  if (process.env.STREAM_SKIP_PROBES !== '1') {
+    const phoneShowrunner = setInterval(() => {
+      try {
+        const pf = getPhoneFeed();
+        if (!pf.online || !pf.phoneLive || !pf.activePhone) return;
+        const adSt = ads.getState();
+        if (adSt.activeBreak) return;
+        const ap = pf.activePhone;
+        const dev = ap.label || ap.device_id || 'Android Fleet Phone';
+        const lane = (ap.lane || 'autonomous').replace(/-/g, ' ');
+        const museTag = ap.museStatus || ap.driverAction || 'scanning live interface';
+        const hostAgents = ['1nc0gn30', 'athena', 'mercury', 'aether', 'chronos', 'kitsune'];
+        const holder = hostAgents[phoneSpotlightSeq % hostAgents.length];
+        phoneSpotlightSeq++;
+        broadcastEvent({ type: 'world_event', event: 'cursorz_phone_cam', payload: { holder, deviceId: ap.device_id || '' } });
+        const rawAud = readJsonSafe(AUDIO_STATE_FILE, null);
+        if (!rawAud?.host?.speaking) {
+          const sp = phoneSpotlightSeq % 2 === 0 ? 'ghostbyte' : '1nc0gn30';
+          const text = sp === 'ghostbyte'
+            ? `Zooming in on ${holder} holding our live ${dev} screen right now — Zoth Cursorz and Muse Vision Scout are orchestrating the ${lane} swarm, currently ${museTag}, with ${pf.totalCompleted || 0} completed targets.`
+            : `Live phone check-in inside World of Zoth! Watch ${dev} running our tri-cursor Muse and Hermes mobile swarm on the ${lane} lane — real live touch orchestration happening right on camera.`;
+          writeJsonAtomic(CMD_FILE, {
+            ts: Date.now(),
+            action: 'say',
+            speaker: sp,
+            text: text.slice(0, 315),
+            cue: { window: 'phone', camera: 'phone_cam', characters: [sp, holder, 'ghostbyte'], highlight: ap.device_id || '', worldEvent: 'cursorz_phone_cam' },
+          });
+        }
+      } catch {}
+    }, 195000);
+    phoneShowrunner.unref();
+
+    const chyronShowrunner = setInterval(() => {
+      try {
+        const curAlert = readJsonSafe(ALERT_FILE, null);
+        if (curAlert && curAlert.expiresAt && curAlert.expiresAt > Date.now()) return;
+        const adSt = ads.getState();
+        if (adSt.activeBreak || adSt.activeBanner) return;
+        const presets = getChyronPresets();
+        if (!presets.length) return;
+        const pick = presets[chyronRotIdx % presets.length];
+        chyronRotIdx++;
+        const now = Date.now();
+        const dur = Math.max(14, Math.min(25, Number(pick.durationSec || 20)));
+        const payload = {
+          kind: 'SHOWRUNNER',
+          badge: pick.badge || 'LIVE SPOTLIGHT',
+          title: pick.title,
+          detail: pick.detail || '',
+          style: VALID_ALERT_STYLES.includes(pick.style) ? pick.style : 'gold',
+          ts: now,
+          expiresAt: now + dur * 1000,
+        };
+        writeJsonAtomic(ALERT_FILE, payload);
+        broadcastEvent({ type: 'alert', alert: payload });
+      } catch {}
+    }, 390000);
+    chyronShowrunner.unref();
+  }
+
+  const srv = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
 
     if (url.pathname === '/favicon.ico' || url.pathname === '/icon.svg') {
@@ -186,6 +479,19 @@ export function createStudioServer() {
       return sendJson(res, 200, { ok: true, state: getArtState(), gallery: getArtGallery() });
     }
 
+    if (url.pathname === '/api/world') {
+      return sendJson(res, 200, {
+        ok: true,
+        state: getWorldState(),
+        cameras: VALID_CAMERAS,
+        characters: VALID_CHARACTERS,
+        popupModes: VALID_POPUP_MODES,
+        atmospheres: VALID_ATMOSPHERES,
+        events: VALID_WORLD_EVENTS,
+        colabForge: getColabForgeManifest(),
+      });
+    }
+
     if (url.pathname === '/api/ads') {
       return sendJson(res, 200, { ok: true, ...ads.getState() });
     }
@@ -208,6 +514,105 @@ export function createStudioServer() {
 
     if (url.pathname === '/api/logs') {
       return sendJson(res, 200, { ok: true, ...getBroadcastLogs() });
+    }
+
+    if (url.pathname === '/api/phone-feed' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, ...getPhoneFeed() });
+    }
+
+    if ((url.pathname === '/api/phone-feed/frame.jpg' || url.pathname.startsWith('/api/phone-feed/frame/')) && req.method === 'GET') {
+      let fname = 'latest.jpg';
+      if (url.pathname.startsWith('/api/phone-feed/frame/')) {
+        const rawDev = path.basename(decodeURIComponent(url.pathname.slice('/api/phone-feed/frame/'.length))).replace(/\.jpg$/i, '');
+        const safeDev = rawDev.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 48);
+        if (safeDev) fname = `${safeDev}.jpg`;
+      }
+      const targetPath = path.resolve(PHONE_FRAME_DIR, fname);
+      const fallbackPath = path.resolve(PHONE_FRAME_DIR, 'latest.jpg');
+      const servePath = (targetPath.startsWith(path.resolve(PHONE_FRAME_DIR)) && fs.existsSync(targetPath))
+        ? targetPath
+        : (fs.existsSync(fallbackPath) ? fallbackPath : null);
+      if (!servePath) {
+        res.writeHead(404);
+        return res.end('Phone frame unavailable');
+      }
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+      return fs.createReadStream(servePath).pipe(res);
+    }
+
+    if (url.pathname === '/api/phone-feed/push' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 780000);
+        const prev = readJsonSafe(PHONE_FEED_FILE, {}) || {};
+        let frameSeq = Number(prev.frameSeq || 0);
+        if (!fs.existsSync(PHONE_FRAME_DIR)) fs.mkdirSync(PHONE_FRAME_DIR, { recursive: true });
+        const rawB64 = typeof body.imageBase64 === 'string' ? body.imageBase64.replace(/^data:image\/[a-z]+;base64,/i, '').trim() : '';
+        if (rawB64) {
+          const buf = Buffer.from(rawB64, 'base64');
+          if (buf.length < 100 || buf.length > 520000) {
+            return sendJson(res, 400, { ok: false, error: 'Invalid frame image size' });
+          }
+          frameSeq++;
+          const tmpLatest = path.join(PHONE_FRAME_DIR, `latest.tmp-${process.pid}-${Date.now()}`);
+          fs.writeFileSync(tmpLatest, buf);
+          fs.renameSync(tmpLatest, path.join(PHONE_FRAME_DIR, 'latest.jpg'));
+          const safeId = String(body.activePhone?.device_id || '').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 48);
+          if (safeId) {
+            const tmpDev = path.join(PHONE_FRAME_DIR, `${safeId}.tmp-${process.pid}-${Date.now()}`);
+            fs.writeFileSync(tmpDev, buf);
+            fs.renameSync(tmpDev, path.join(PHONE_FRAME_DIR, `${safeId}.jpg`));
+          }
+        }
+        const apIn = body.activePhone && typeof body.activePhone === 'object' ? body.activePhone : (prev.activePhone || null);
+        const activePhone = apIn ? {
+          device_id: String(apIn.device_id || 'pixel-10').slice(0, 48),
+          label: String(apIn.label || apIn.device_id || 'Android Phone').slice(0, 48),
+          lane: String(apIn.lane || apIn.active_lane || 'autonomous').slice(0, 32),
+          pair: String(apIn.pair || apIn.leased_pair || '').slice(0, 48),
+          app: String(apIn.app || 'Chrome').slice(0, 40),
+          window: String(apIn.window || '').slice(0, 88),
+          step: String(apIn.step || '').slice(0, 24),
+          museStatus: String(apIn.museStatus || '').slice(0, 56),
+          museHint: String(apIn.museHint || '').slice(0, 140),
+          museFocusX: Number.isFinite(Number(apIn.museFocusX)) ? Math.max(0, Math.min(1000, Math.round(Number(apIn.museFocusX)))) : 500,
+          museFocusY: Number.isFinite(Number(apIn.museFocusY)) ? Math.max(0, Math.min(1000, Math.round(Number(apIn.museFocusY)))) : 500,
+          driverThought: String(apIn.driverThought || '').slice(0, 160),
+          driverAction: String(apIn.driverAction || '').slice(0, 56),
+          strategistDirective: String(apIn.strategistDirective || '').slice(0, 140),
+          completions: Number(apIn.completions || 0),
+          chatRuns: Number(apIn.chatRuns || apIn.chat_runs || 0),
+          capturedAt: Number(apIn.capturedAt || Date.now()),
+        } : null;
+        const phones = Array.isArray(body.phones)
+          ? body.phones.slice(0, 8).map((p) => ({
+              device_id: String(p.device_id || '').slice(0, 48),
+              label: String(p.label || p.device_id || '').slice(0, 48),
+              state: String(p.state || 'idle').slice(0, 16),
+              active_lane: String(p.active_lane || '').slice(0, 32),
+              leased_pair: String(p.leased_pair || '').slice(0, 48),
+              completions: Number(p.completions || 0),
+              chat_runs: Number(p.chat_runs || 0),
+              last_seen_ago_sec: Number(p.last_seen_ago_sec || 0),
+            }))
+          : (prev.phones || []);
+        const payload = {
+          frameSeq,
+          totalCompleted: Number(body.totalCompleted ?? prev.totalCompleted ?? 0),
+          totalPending: Number(body.totalPending ?? prev.totalPending ?? 0),
+          activePhonesCount: Number(body.activePhonesCount ?? prev.activePhonesCount ?? phones.filter((p) => p.state === 'active').length),
+          phonesCount: Number(body.phonesCount ?? phones.length),
+          phones,
+          activePhone,
+          updatedAt: Date.now(),
+        };
+        writeJsonAtomic(PHONE_FEED_FILE, payload);
+        if (rawB64) {
+          broadcastEvent({ type: 'phone_feed', frameSeq, activePhone });
+        }
+        return sendJson(res, 200, { ok: true, frameSeq, hasFrame: fs.existsSync(path.join(PHONE_FRAME_DIR, 'latest.jpg')), updatedAt: payload.updatedAt });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
     }
 
     if (url.pathname === '/api/audio') {
@@ -394,6 +799,71 @@ export function createStudioServer() {
       }
     }
 
+    if (url.pathname === '/api/control/world' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req);
+        const cur = getWorldState();
+        const camera = body.camera !== undefined ? String(body.camera).toLowerCase() : cur.camera;
+        if (!VALID_CAMERAS.includes(camera)) {
+          return sendJson(res, 400, { ok: false, error: 'Invalid camera preset' });
+        }
+        const popupMode = body.popupMode !== undefined ? String(body.popupMode).toLowerCase() : cur.popupMode;
+        if (!VALID_POPUP_MODES.includes(popupMode)) {
+          return sendJson(res, 400, { ok: false, error: 'Invalid popupMode' });
+        }
+        let focusChar = cur.focusChar;
+        if (body.focusChar !== undefined) {
+          if (!body.focusChar || body.focusChar === 'auto') focusChar = null;
+          else if (VALID_CHARACTERS.includes(String(body.focusChar).toLowerCase())) focusChar = String(body.focusChar).toLowerCase();
+          else return sendJson(res, 400, { ok: false, error: 'Invalid character id' });
+        }
+        let popupPinned = cur.popupPinned;
+        if (body.popupPinned !== undefined) {
+          if (!body.popupPinned || body.popupPinned === 'auto' || body.popupPinned === 'none') popupPinned = null;
+          else if (VALID_SCENES.includes(String(body.popupPinned).toLowerCase())) popupPinned = String(body.popupPinned).toLowerCase();
+          else return sendJson(res, 400, { ok: false, error: 'Invalid popupPinned scene' });
+        }
+        const atmosphere = body.atmosphere !== undefined ? String(body.atmosphere).toLowerCase() : cur.atmosphere;
+        if (!VALID_ATMOSPHERES.includes(atmosphere)) {
+          return sendJson(res, 400, { ok: false, error: 'Invalid atmosphere preset' });
+        }
+        const worldEvent = body.event ? String(body.event).toLowerCase() : null;
+        if (worldEvent && !VALID_WORLD_EVENTS.includes(worldEvent)) {
+          return sendJson(res, 400, { ok: false, error: 'Invalid world event' });
+        }
+        const next = {
+          camera,
+          focusChar,
+          popupMode,
+          popupPinned,
+          atmosphere,
+          showBadges: body.showBadges === undefined ? cur.showBadges : Boolean(body.showBadges),
+          dwellSec: body.dwellSec === undefined ? cur.dwellSec : Math.max(2, Math.min(20, Math.round(Number(body.dwellSec) || 5))),
+          ts: Date.now(),
+        };
+        writeJsonAtomic(WORLD_STATE_FILE, next);
+        broadcastEvent({ type: 'world', ...next, celebrate: Boolean(body.celebrate), event: worldEvent });
+        return sendJson(res, 200, { ok: true, state: next, ...(worldEvent ? { event: worldEvent } : {}) });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (url.pathname === '/api/control/world/event' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req);
+        const event = String(body.event || '').toLowerCase();
+        if (!VALID_WORLD_EVENTS.includes(event)) {
+          return sendJson(res, 400, { ok: false, error: `Invalid world event. Valid: ${VALID_WORLD_EVENTS.join(', ')}` });
+        }
+        const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
+        broadcastEvent({ type: 'world_event', event, payload });
+        return sendJson(res, 200, { ok: true, event, payload, ts: Date.now() });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
     if (url.pathname === '/api/control/ads' && req.method === 'POST') {
       try {
         const body = await readBodyJson(req);
@@ -445,7 +915,7 @@ export function createStudioServer() {
               if (p.voice) cur.personas[sp].voice = String(p.voice).slice(0, 64);
               if (p.rate) cur.personas[sp].rate = String(p.rate).slice(0, 10);
               if (p.pitch) cur.personas[sp].pitch = String(p.pitch).slice(0, 10);
-              if (['broadcast_warm', 'cinema_deep', 'crisp_studio', 'natural_clean'].includes(p.dsp)) {
+              if (['velvet_cohost', 'broadcast_warm', 'cinema_deep', 'crisp_studio', 'natural_clean'].includes(p.dsp)) {
                 cur.personas[sp].dsp = p.dsp;
               }
             }
@@ -642,6 +1112,107 @@ export function createStudioServer() {
       return fs.createReadStream(full).pipe(res);
     }
 
+    if (url.pathname === '/world-engine.js') {
+      if (!fs.existsSync(WORLD_ENGINE_JS)) {
+        res.writeHead(404);
+        return res.end('World engine not found');
+      }
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(WORLD_ENGINE_JS).pipe(res);
+    }
+
+    if (url.pathname.startsWith('/world-asset/')) {
+      const rel = decodeURIComponent(url.pathname.slice('/world-asset/'.length)).replace(/\.\./g, '');
+      const baseDir = fs.existsSync(WORLD_ASSETS_DIR) ? WORLD_ASSETS_DIR : LOCAL_WORLD_ASSETS_DIR;
+      const full = path.resolve(baseDir, rel);
+      if (!full.startsWith(path.resolve(baseDir)) || !fs.existsSync(full)) {
+        res.writeHead(404);
+        return res.end('World asset not found');
+      }
+      const ct = full.endsWith('.png')
+        ? 'image/png'
+        : (full.endsWith('.jpg') || full.endsWith('.jpeg'))
+          ? 'image/jpeg'
+          : full.endsWith('.webp')
+            ? 'image/webp'
+            : full.endsWith('.json')
+              ? 'application/json; charset=utf-8'
+              : 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400' });
+      return fs.createReadStream(full).pipe(res);
+    }
+
+    if (url.pathname === '/api/dev-preview' && req.method === 'GET') {
+      scanDevPreview(false);
+      return sendJson(res, 200, { ok: true, ...getDevPreviewPayload() });
+    }
+
+    if (url.pathname === '/api/dev-preview/push' && req.method === 'POST') {
+      try {
+        const body = await readBodyJson(req, 32768);
+        if (typeof body.enabled === 'boolean') devPreview.enabled = body.enabled;
+        if (typeof body.status === 'string' && body.status.length <= 24) devPreview.status = body.status;
+        if (typeof body.model === 'string' && body.model.length <= 64) devPreview.model = body.model;
+        scanDevPreview(true);
+        return sendJson(res, 200, { ok: true, ...getDevPreviewPayload() });
+      } catch (err) {
+        return sendJson(res, 400, { ok: false, error: err.message });
+      }
+    }
+
+    if (url.pathname.startsWith('/api/dev-preview/site/')) {
+      const rest = decodeURIComponent(url.pathname.slice('/api/dev-preview/site/'.length));
+      const slash = rest.indexOf('/');
+      const rawDir = slash === -1 ? rest : rest.slice(0, slash);
+      const safeDir = rawDir.replace(/[^a-zA-Z0-9._-]/g, '');
+      const rel = (slash === -1 ? '' : rest.slice(slash + 1)) || 'index.html';
+      if (!safeDir) {
+        res.writeHead(400);
+        return res.end('Invalid site dir');
+      }
+      const rootDir = path.resolve(AUTOPILOT_BUILDS_DIR, safeDir);
+      const target = path.resolve(rootDir, rel.replace(/^\/+/, ''));
+      if (!target.startsWith(rootDir + path.sep) && target !== rootDir) {
+        res.writeHead(403);
+        return res.end('Forbidden');
+      }
+      const finalPath = fs.existsSync(target) && fs.statSync(target).isFile()
+        ? target
+        : path.join(rootDir, 'index.html');
+      if (!fs.existsSync(finalPath)) {
+        res.writeHead(404);
+        return res.end('Preview not ready yet');
+      }
+      const ext = path.extname(finalPath).toLowerCase();
+      const ct = ext === '.html' ? 'text/html; charset=utf-8'
+        : ext === '.css' ? 'text/css; charset=utf-8'
+        : ext === '.js' ? 'application/javascript; charset=utf-8'
+        : ext === '.svg' ? 'image/svg+xml'
+        : ext === '.png' ? 'image/png'
+        : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
+        : ext === '.json' ? 'application/json; charset=utf-8'
+        : 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'no-store' });
+      return fs.createReadStream(finalPath).pipe(res);
+    }
+
+    if (url.pathname.startsWith('/social-asset/')) {
+      const rel = path.basename(decodeURIComponent(url.pathname.slice('/social-asset/'.length)));
+      const full = path.resolve(SOCIAL_MEDIA_DIR, rel);
+      if (!full.startsWith(SOCIAL_MEDIA_DIR) || !fs.existsSync(full)) {
+        res.writeHead(404);
+        return res.end('Social asset not found');
+      }
+      const ext = path.extname(full).toLowerCase();
+      const ct = ext === '.webp' ? 'image/webp'
+        : ext === '.png' ? 'image/png'
+        : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
+        : ext === '.json' ? 'application/json; charset=utf-8'
+        : 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'public, max-age=3600' });
+      return fs.createReadStream(full).pipe(res);
+    }
+
     if (url.pathname.startsWith('/art-asset/')) {
       const rel = decodeURIComponent(url.pathname.slice('/art-asset/'.length)).replace(/\.\./g, '');
       const baseDir = fs.existsSync(ART_DIR) ? ART_DIR : LOCAL_ART_DIR;
@@ -670,6 +1241,8 @@ export function createStudioServer() {
     res.writeHead(404);
     res.end('Not found');
   });
+  srv.on('close', () => clearInterval(audioCuePoller));
+  return srv;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,0 +1,12 @@
+{
+  "id": "t4-emerald-monolith",
+  "title": "Emerald Data Monolith",
+  "subtitle": "Colab Tesla T4 CUDA \u00b7 Minimalist Sculpture",
+  "shader": "stabilityai/sdxl-turbo",
+  "gpu": "Tesla T4",
+  "vramGb": 14.56,
+  "accent": "em",
+  "stillSize": "1280x720",
+  "renderMs": 6162.4,
+  "worldUrl": "/world-asset/colab-art/t4-emerald-monolith.jpg"
+}

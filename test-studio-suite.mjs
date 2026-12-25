@@ -61,6 +61,7 @@ const statePrefix = path.join(tmpDir, 'state');
 process.env.STREAM_DB_PATH = dbPath;
 process.env.STREAM_GPU_DIR = gpuDir;
 process.env.STREAM_ART_DIR = path.resolve('./art-gallery');
+process.env.STREAM_WORLD_ASSETS_DIR = path.resolve('./world-assets');
 process.env.STREAM_MUSIC_MANIFEST = manifestPath;
 process.env.STREAM_STATE_PREFIX = statePrefix;
 process.env.STREAM_LAT_HIST_FILE = path.join(tmpDir, 'lat.json');
@@ -79,13 +80,15 @@ function check(fn) {
   checks++;
 }
 
-// 1. Validate inline JS syntax in HUD_HTML and STUDIO_HTML
+// 1. Validate inline JS syntax in HUD_HTML, STUDIO_HTML, and world-engine.js
 const hudScript = HUD_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 const studioScript = STUDIO_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+const worldScript = fs.readFileSync(path.resolve('./lib/world-engine.js'), 'utf8');
 check(() => assert.ok(hudScript && hudScript.length > 5000, 'HUD inline script extracted'));
 check(() => assert.ok(studioScript && studioScript.length > 3000, 'Studio inline script extracted'));
 check(() => new vm.Script(hudScript, { filename: 'hud-inline.js' }));
 check(() => new vm.Script(studioScript, { filename: 'studio-inline.js' }));
+check(() => new vm.Script(worldScript, { filename: 'world-engine.js' }));
 
 // 2. Start isolated server and run live HTTP/SSE contract tests
 const server = createStudioServer();
@@ -97,7 +100,7 @@ try {
   // Health check
   const h = await fetch(`${base}/health`).then((r) => r.json());
   check(() => assert.equal(h.ok, true));
-  check(() => assert.equal(h.version, '10.0.0'));
+  check(() => assert.equal(h.version, '12.5.0'));
 
   // PWA Manifest & Icon SVG
   const rMan = await fetch(`${base}/manifest.json`);
@@ -115,12 +118,109 @@ try {
   const rHud = await fetch(`${base}/`);
   check(() => assert.equal(rHud.status, 200));
   const hudBody = await rHud.text();
-  check(() => assert.ok(hudBody.includes('@font-face') && hudBody.includes('07 ART') && hudBody.includes('08 AD')));
+  check(() => assert.ok(hudBody.includes('@font-face') && hudBody.includes('worldCanvas') && hudBody.includes('spatialDock') && hudBody.includes('/world-engine.js')));
 
   const rStudio = await fetch(`${base}/studio`);
   check(() => assert.equal(rStudio.status, 200));
   const studioBody = await rStudio.text();
-  check(() => assert.ok(studioBody.includes('VPS STUDIO') && studioBody.includes('8-Scene Director') && studioBody.includes('GPU Digital Art Lab') && studioBody.includes('Broadcast Ad Spaces')));
+  check(() => assert.ok(studioBody.includes('VPS STUDIO') && studioBody.includes('8-Scene Director') && studioBody.includes('3D World of Zoth') && studioBody.includes('velvet_cohost')));
+
+  // 3D World Engine & Self-Hosted Pantheon Character Sprites
+  const rWjs = await fetch(`${base}/world-engine.js`);
+  check(() => assert.equal(rWjs.status, 200));
+  check(() => assert.ok((rWjs.headers.get('content-type') || '').includes('javascript')));
+  const rSp1 = await fetch(`${base}/world-asset/sprites/1nc0gn30-front.png`);
+  check(() => assert.equal(rSp1.status, 200));
+  check(() => assert.equal(rSp1.headers.get('content-type'), 'image/png'));
+  const sp1Bytes = Buffer.from(await rSp1.arrayBuffer());
+  check(() => assert.ok(sp1Bytes.length > 100000, `High-res 1nc0gn30-front.png served (${sp1Bytes.length} bytes)`));
+  const rSpPhone = await fetch(`${base}/world-asset/sprites/1nc0gn30-phone-hold.png`);
+  check(() => assert.equal(rSpPhone.status, 200));
+  check(() => assert.equal(rSpPhone.headers.get('content-type'), 'image/png'));
+  const rSp2 = await fetch(`${base}/world-asset/sprites/ag_ghostbyte.png`);
+  check(() => assert.equal(rSp2.status, 200));
+  const rSp404 = await fetch(`${base}/world-asset/../hud-server.mjs`);
+  check(() => assert.equal(rSp404.status, 404));
+
+  // 3D World Director API
+  const wGet = await fetch(`${base}/api/world`).then((r) => r.json());
+  check(() => assert.equal(wGet.ok, true));
+  check(() => assert.equal(wGet.state.popupMode, 'auto_narration'));
+  const badCam = await fetch(`${base}/api/control/world`, { method: 'POST', body: JSON.stringify({ camera: 'bogus' }) });
+  check(() => assert.equal(badCam.status, 400));
+  const okW = await fetch(`${base}/api/control/world`, { method: 'POST', body: JSON.stringify({ camera: 'citadel', focusChar: 'athena', popupMode: 'ambient_clean', atmosphere: 'solar_forge', celebrate: true }) }).then((r) => r.json());
+  check(() => assert.equal(okW.ok, true));
+  check(() => assert.equal(okW.state.camera, 'citadel'));
+  check(() => assert.equal(okW.state.focusChar, 'athena'));
+  check(() => assert.equal(okW.state.popupMode, 'ambient_clean'));
+  check(() => assert.equal(okW.state.atmosphere, 'solar_forge'));
+  const badAtm = await fetch(`${base}/api/control/world`, { method: 'POST', body: JSON.stringify({ atmosphere: 'invalid_sky' }) });
+  check(() => assert.equal(badAtm.status, 400));
+  const okEv = await fetch(`${base}/api/control/world/event`, { method: 'POST', body: JSON.stringify({ event: 'colab_forge_drop' }) }).then((r) => r.json());
+  check(() => assert.equal(okEv.ok, true));
+  check(() => assert.equal(okEv.event, 'colab_forge_drop'));
+  for (const extraEv of ['ghostbyte_aurora', 'cursorz_phone_cam', 'stargate_warp', 'meteor_shower', 'sponsor_blimp']) {
+    const rEx = await fetch(`${base}/api/control/world/event`, { method: 'POST', body: JSON.stringify({ event: extraEv }) }).then((r) => r.json());
+    check(() => assert.equal(rEx.ok, true));
+    check(() => assert.equal(rEx.event, extraEv));
+  }
+  const okPhoneCam = await fetch(`${base}/api/control/world`, { method: 'POST', body: JSON.stringify({ camera: 'phone_cam' }) }).then((r) => r.json());
+  check(() => assert.equal(okPhoneCam.ok, true));
+  check(() => assert.equal(okPhoneCam.state.camera, 'phone_cam'));
+  const badEv = await fetch(`${base}/api/control/world/event`, { method: 'POST', body: JSON.stringify({ event: 'bogus_event' }) });
+  check(() => assert.equal(badEv.status, 400));
+
+  // Verify floating 3D Volumetric GhostByte & Zoomed-In Phone Showcase exist in world-engine.js
+  check(() => assert.ok(worldScript.includes('GHOSTBYTE_VOXELS') && worldScript.includes('_drawVolumetricGhostByte') && worldScript.includes('_drawPhoneShowcaseStage'), 'Floating 3D GhostByte & Phone Showcase present'));
+
+  // Live Phone Feed Push & Frame Serving API (Zoth Cursorz x Muse)
+  const fakeJpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(240, 0x42), Buffer.from([0xff, 0xd9])]);
+  const pfPush = await fetch(`${base}/api/phone-feed/push`, {
+    method: 'POST',
+    body: JSON.stringify({
+      totalCompleted: 122,
+      totalPending: 39,
+      activePhonesCount: 2,
+      phonesCount: 4,
+      phones: [{ device_id: 'pixel-10', label: 'Pixel 10', state: 'active', active_lane: 'jobs', leased_pair: 'J3:upwork', completions: 42, chat_runs: 1530 }],
+      activePhone: {
+        device_id: 'pixel-10',
+        label: 'Pixel 10 (frankel)',
+        lane: 'jobs',
+        pair: 'J3:upwork',
+        museStatus: 'Jobs Load Stall',
+        museHint: 'Tap magnifier icon to submit search query',
+        museFocusX: 72,
+        museFocusY: 223,
+        driverThought: 'Broadening Upwork search to hydrate live jobs',
+        driverAction: 'tap "Search"',
+        completions: 42,
+        chatRuns: 1530,
+      },
+      imageBase64: fakeJpg.toString('base64'),
+    }),
+  }).then((r) => r.json());
+  check(() => assert.equal(pfPush.ok, true));
+  check(() => assert.equal(pfPush.frameSeq, 1));
+  check(() => assert.equal(pfPush.hasFrame, true));
+  const pfGet = await fetch(`${base}/api/phone-feed`).then((r) => r.json());
+  check(() => assert.equal(pfGet.ok, true));
+  check(() => assert.equal(pfGet.online, true));
+  check(() => assert.equal(pfGet.activePhone.museStatus, 'Jobs Load Stall'));
+  check(() => assert.equal(pfGet.activePhone.museFocusX, 72));
+  const pfImg = await fetch(`${base}/api/phone-feed/frame.jpg`);
+  check(() => assert.equal(pfImg.status, 200));
+  check(() => assert.equal(pfImg.headers.get('content-type'), 'image/jpeg'));
+  const pfBytes = Buffer.from(await pfImg.arrayBuffer());
+  check(() => assert.equal(pfBytes.length, fakeJpg.length));
+  const rSky = await fetch(`${base}/world-asset/skyboxes/obsidian_aurora.jpg`);
+  check(() => assert.equal(rSky.status, 200));
+  check(() => assert.equal(rSky.headers.get('content-type'), 'image/jpeg'));
+  const rTerrain = await fetch(`${base}/world-asset/world-terrain.json`);
+  check(() => assert.equal(rTerrain.status, 200));
+  const rSeal = await fetch(`${base}/world-asset/sanctuary-seal.png`);
+  check(() => assert.equal(rSeal.status, 200));
+  await fetch(`${base}/api/control/world`, { method: 'POST', body: JSON.stringify({ camera: 'auto', focusChar: null, popupMode: 'auto_narration', atmosphere: 'auto' }) });
 
   const rFont = await fetch(`${base}/fonts/syne-800.woff2`);
   check(() => assert.equal(rFont.status, 200));
@@ -141,9 +241,10 @@ try {
   check(() => assert.equal(tel.velocity.prAudits.held, 1, 'hold_failed_ci counted under held'));
   const firstCi = tel.runs.find((r) => r.track === 'ci-healer');
   check(() => assert.equal(firstCi.repeatCount, 2, 'Consecutive identical ci-healer runs collapsed to x2'));
-  check(() => assert.equal(tel.ecosystemApps.length, 8));
-  check(() => assert.equal(tel.artGallery.length, 6, '6 Quadro P1000 GPU art pieces discovered'));
-  check(() => assert.equal(tel.ads.ads.length, 8, '8 default broadcast sponsor creatives loaded'));
+  check(() => assert.equal(tel.ecosystemApps.length, 12));
+  check(() => assert.ok(tel.artGallery.length >= 10, 'Quadro P1000 + Colab Tesla T4 GPU art pieces discovered'));
+  check(() => assert.ok(tel.colabForge && tel.colabForge.gpu, 'Colab Tesla T4 CUDA world forge manifest loaded'));
+  check(() => assert.equal(tel.ads.ads.length, 20, '20 default broadcast sponsor creatives loaded'));
 
   // Playlist endpoint
   const pl = await fetch(`${base}/api/playlist`).then((r) => r.json());
@@ -162,7 +263,7 @@ try {
 
   const artGet = await fetch(`${base}/api/art`).then((r) => r.json());
   check(() => assert.equal(artGet.ok, true));
-  check(() => assert.equal(artGet.gallery.length, 6));
+  check(() => assert.ok(artGet.gallery.length >= 6));
   const badArt = await fetch(`${base}/api/control/art`, { method: 'POST', body: JSON.stringify({ mode: 'bogus_mode' }) });
   check(() => assert.equal(badArt.status, 400));
   const okArt = await fetch(`${base}/api/control/art`, {
@@ -185,7 +286,7 @@ try {
   // Broadcast Ads CRUD, L-Bar Banner, Commercial Break (Stage & Full-Screen + Announcer Voice)
   const adsInit = await fetch(`${base}/api/ads`).then((r) => r.json());
   check(() => assert.equal(adsInit.ok, true));
-  check(() => assert.equal(adsInit.ads.length, 8));
+  check(() => assert.equal(adsInit.ads.length, 20));
   check(() => assert.ok(adsInit.ads[0].qrUrl.startsWith('/api/qr.svg?text=')));
 
   const adCreate = await fetch(`${base}/api/control/ads`, {
@@ -240,6 +341,8 @@ try {
   const vInit = await fetch(`${base}/api/voice`).then((r) => r.json());
   check(() => assert.equal(vInit.ok, true));
   check(() => assert.equal(vInit.config.personas['1nc0gn30'].voice, 'en-US-AndrewMultilingualNeural'));
+  check(() => assert.equal(vInit.config.personas.ghostbyte.voice, 'en-US-EmmaMultilingualNeural'));
+  check(() => assert.equal(vInit.config.personas.ghostbyte.dsp, 'velvet_cohost'));
   check(() => assert.equal(vInit.config.personas.announcer.voice, 'en-US-ChristopherNeural'));
   check(() => assert.ok(vInit.catalog.length >= 6));
 
@@ -248,10 +351,14 @@ try {
     body: JSON.stringify({
       musicGain: 0.55,
       duckGain: 0.14,
-      personas: { announcer: { voice: 'en-US-SteffanNeural', dsp: 'cinema_deep', rate: '-2%', pitch: '-3Hz' } },
+      personas: {
+        ghostbyte: { voice: 'en-US-JennyNeural', dsp: 'velvet_cohost', rate: '-2%', pitch: '-6Hz' },
+        announcer: { voice: 'en-US-SteffanNeural', dsp: 'cinema_deep', rate: '-2%', pitch: '-3Hz' },
+      },
     }),
   }).then((r) => r.json());
   check(() => assert.equal(vUpd.ok, true));
+  check(() => assert.equal(vUpd.config.personas.ghostbyte.dsp, 'velvet_cohost'));
   check(() => assert.equal(vUpd.config.personas.announcer.voice, 'en-US-SteffanNeural'));
   check(() => assert.equal(vUpd.config.duckGain, 0.14));
 
@@ -269,10 +376,10 @@ try {
   check(() => assert.equal(okTrack.ok, true));
   check(() => assert.equal(okTrack.index, 2));
 
-  // Real Neural TTS + Radio DSP Audition endpoint (/api/voice/preview -> RIFF WAV)
+  // Real Neural TTS + Radio DSP Audition endpoint (/api/voice/preview -> RIFF WAV with velvet_cohost)
   const previewRes = await fetch(`${base}/api/voice/preview`, {
     method: 'POST',
-    body: JSON.stringify({ speaker: 'announcer', text: 'Zoth Broadcast Studio version ten live check.', dsp: 'cinema_deep' }),
+    body: JSON.stringify({ speaker: 'ghostbyte', text: 'GhostByte velvet co-host broadcast audio check.', dsp: 'velvet_cohost' }),
   });
   check(() => assert.equal(previewRes.status, 200));
   check(() => assert.equal(previewRes.headers.get('content-type'), 'audio/wav'));
@@ -353,7 +460,7 @@ try {
   // Saved Chyron Presets API
   const pInit = await fetch(`${base}/api/presets`).then((r) => r.json());
   check(() => assert.equal(pInit.ok, true));
-  check(() => assert.equal(pInit.presets.length, 6));
+  check(() => assert.equal(pInit.presets.length, 10));
   const pAdd = await fetch(`${base}/api/control/presets`, {
     method: 'POST',
     body: JSON.stringify({ id: 'custom-1', badge: 'DEMO', title: 'Live Studio Test', detail: 'ATEM v10', style: 'em', durationSec: 20 }),
